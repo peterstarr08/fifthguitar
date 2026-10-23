@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# onnxruntime-web wasm binaries, copied by scripts/copy-ort.mjs
+/public/ort/

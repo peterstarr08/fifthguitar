@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // vendored onnxruntime-web files copied by scripts/copy-ort.mjs
+    "public/ort/**",
   ]),
 ]);
 

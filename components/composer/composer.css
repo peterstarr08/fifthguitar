@@ -1,0 +1,952 @@
+/*
+ * Composer: full-bleed app layout (not the centred .feature-page column), so it owns its viewport.
+ *
+ * Hierarchy, top to bottom: app bar (project + files) > toolbar (transport, time, tools, toggles) >
+ * tracks | roll > tab strip > dock. Only Play and a few "do it" actions use the amber primary fill;
+ * state (on/selected) is the amber outline; everything else is neutral.
+ *
+ * The global `button`/input styles are sized for the touch-first content pages (40px, 16px text).
+ * An app surface needs a denser scale, so every control inside .cp is reset to --h tall / 12.5px.
+ */
+.cp {
+  --h: 28px;
+  --cp-bg: #15171c;
+  --cp-panel: #1b1e25;
+  --cp-raised: #20242d;
+  --cp-border: #2c313c;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--cp-bg);
+  font-size: 12.5px;
+}
+@media (pointer: coarse) {
+  .cp {
+    --h: 36px;
+  }
+}
+
+/* ---- control scale ---- */
+.cp button,
+.cp select,
+.cp input[type="number"],
+.cp input[type="text"] {
+  height: var(--h);
+  min-height: 0;
+  padding: 0 10px;
+  font-size: 12.5px;
+  line-height: 1;
+  border-radius: 5px;
+}
+.cp select {
+  padding: 0 4px;
+}
+.cp input[type="number"] {
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.cp input[type="range"] {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--c, var(--amber));
+}
+.cp input[type="checkbox"] {
+  height: auto;
+  min-height: 0;
+  accent-color: var(--amber);
+}
+.cp button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cp .w44 { width: 44px; }
+.cp .w52 { width: 52px; }
+.cp .w64 { width: 64px; }
+.cp .w72 { width: 72px; }
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-spacer {
+  flex: 1;
+}
+.cp-div {
+  width: 1px;
+  height: 18px;
+  background: var(--cp-border);
+  margin: 0 2px;
+}
+
+/* ---- app bar: where you are and the file actions ---- */
+.cp-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--cp-panel);
+  border-bottom: 1px solid var(--cp-border);
+}
+.cp-app .back-link {
+  font-size: 12.5px;
+  color: var(--dim);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.cp-app .back-link:hover {
+  color: var(--text);
+}
+.cp-title {
+  width: min(280px, 36vw);
+  font-size: 15px !important;
+  font-weight: 600;
+  background: transparent !important;
+  border-color: transparent !important;
+  margin-left: 6px;
+}
+.cp-title:hover,
+.cp-title:focus {
+  background: var(--panel) !important;
+  border-color: var(--cp-border) !important;
+}
+.cp-app .help-btn {
+  width: var(--h);
+  min-width: var(--h);
+  padding: 0;
+  border-radius: 50%;
+  font-size: 14px;
+}
+
+/* ---- toolbar ---- */
+.cp-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 0;
+  padding: 7px 8px;
+  background: var(--cp-raised);
+  border-bottom: 1px solid var(--cp-border);
+}
+.cp-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-left: 1px solid var(--cp-border);
+}
+.cp-group:first-child {
+  border-left: 0;
+  padding-left: 4px;
+}
+.cp-end {
+  margin-left: auto;
+  gap: 4px;
+}
+.cp-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cp-field > span:first-child {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp-slash {
+  color: var(--dim);
+}
+.cp-play {
+  width: 46px;
+  height: 34px !important;
+  font-size: 14px !important;
+  padding: 0 !important;
+}
+.cp-sq {
+  width: var(--h);
+  padding: 0 !important;
+}
+.cp-group:first-child .cp-sq {
+  height: 34px;
+}
+.cp-app .cp-sq {
+  height: var(--h);
+}
+.cp-pos {
+  display: inline-grid;
+  place-items: center;
+  min-width: 68px;
+  height: 34px;
+  padding: 0 10px;
+  background: #0f1115;
+  border: 1px solid var(--cp-border);
+  border-radius: 5px;
+  color: var(--amber);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+.cp-seg {
+  display: inline-flex;
+}
+.cp-seg button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.cp-seg button:first-child {
+  border-radius: 5px 0 0 5px;
+  margin-left: 0;
+}
+.cp-seg button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.cp-seg button.on {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- tracks ---- */
+.cp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.cp-tracks {
+  width: 236px;
+  flex: none;
+  overflow-y: auto;
+  background: var(--cp-panel);
+  border-right: 1px solid var(--cp-border);
+  padding-bottom: 8px;
+}
+.cp-side-head {
+  padding: 8px 12px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 8px 10px 9px 9px;
+  border-left: 3px solid transparent;
+  border-top: 1px solid var(--cp-border);
+}
+.cp-track.active {
+  border-left-color: var(--c);
+  background: var(--cp-raised);
+}
+.cp-track-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cp-num {
+  width: 12px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.cp-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  background: none !important;
+  font-weight: 600;
+  text-align: left;
+}
+.cp-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-track.muted .cp-name {
+  opacity: 0.45;
+}
+.cp-chip {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--c);
+  flex: none;
+}
+.cp-load {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.cp-mini {
+  width: 24px;
+  height: 22px !important;
+  padding: 0 !important;
+  font-size: 11px !important;
+  font-weight: 600;
+}
+.cp-mini.on {
+  background: #e05d5d;
+  border-color: #e05d5d;
+  color: #fff;
+}
+.cp-mini.solo.on {
+  background: #ffcf5c;
+  border-color: #ffcf5c;
+  color: #1a1d22;
+}
+.cp-track select {
+  width: 100%;
+  height: 26px;
+  font-size: 12px;
+}
+.cp-track > .primary {
+  height: 26px;
+  font-size: 12px;
+}
+.cp-sub {
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px;
+}
+.cp-sliders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.cp-sliders label {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp-add {
+  margin: 10px 10px 2px;
+  width: calc(100% - 20px);
+  border-style: dashed !important;
+  background: transparent !important;
+  color: var(--dim);
+}
+.cp-add:hover {
+  color: var(--text);
+}
+
+/* ---- main column ---- */
+.cp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-roll {
+  position: relative;
+  flex: 1;
+  min-height: 140px;
+}
+.cp-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: none; /* edits use pointer events; touch panning arrives with the mobile pass */
+}
+.cp-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.cp-playhead {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 100%;
+  background: #ff6b6b;
+  box-shadow: 0 0 6px rgba(255, 107, 107, 0.7);
+  pointer-events: none;
+  will-change: transform;
+  visibility: hidden;
+}
+
+/* ---- tab strip under the roll ---- */
+.cp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  background: var(--cp-panel);
+  border-top: 1px solid var(--cp-border);
+}
+.cp-tabs button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--dim);
+  font-weight: 600;
+}
+.cp-tabs button:hover {
+  color: var(--text);
+}
+.cp-tabs button[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--amber);
+}
+.cp-tabs .cp-collapse {
+  width: 28px;
+  padding: 0;
+}
+.cp-notice {
+  font-size: 12px;
+  color: var(--amber);
+  padding-right: 8px;
+}
+
+/* ---- dock panels ---- */
+.cp-vel {
+  height: 104px;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+.cp-vel canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.cp-eq {
+  height: 250px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--cp-bg);
+}
+.cp-eq-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--cp-raised);
+  border-bottom: 1px solid var(--cp-border);
+}
+.cp-eq-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp-eq-bar input[type="number"] {
+  width: 64px;
+}
+.cp-eq-bar .sep {
+  width: 1px;
+  height: 18px;
+  background: var(--cp-border);
+  margin: 0 2px;
+}
+.cp-band-chip {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #15171c;
+  font-weight: 700;
+  font-size: 11px;
+}
+.cp-eq-plot {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  touch-action: none;
+}
+.cp-eq-plot canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* song tempo / alignment panel */
+.cp-song,
+.cp-chords {
+  height: 250px;
+  flex: none;
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
+  padding: 12px 16px;
+  overflow: auto;
+  background: var(--cp-bg);
+}
+.cp-song section,
+.cp-chords section {
+  flex: 0 1 300px;
+  min-width: 250px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.cp-song h4,
+.cp-chords h4 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cp-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.cp-hint.bad {
+  color: #e05d5d;
+}
+.cp-detect {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--cp-panel);
+  border: 1px solid var(--cp-border);
+  border-radius: 8px;
+}
+.cp-detect-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.cp-detect-head b {
+  font-size: 20px;
+  color: var(--text);
+}
+.cp-conf {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.cp-conf.hi { color: #56c7a0; }
+.cp-conf.mid { color: var(--amber); }
+.cp-conf.lo { color: #e05d5d; }
+.cp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cp-chips button {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+}
+.cp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* ---- YouTube strip ---- */
+.cp-yt {
+  background: var(--cp-panel);
+  border-bottom: 1px solid var(--cp-border);
+  padding: 8px 12px;
+}
+.cp-yt-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cp-yt-bar input[type="text"] {
+  flex: 1;
+  min-width: 180px;
+}
+.cp-yt-bar input[type="number"] {
+  width: 68px;
+}
+.cp-yt-msg {
+  color: #e05d5d;
+  font-size: 12px;
+  padding-top: 4px;
+}
+.cp-yt-body {
+  gap: 14px;
+  padding-top: 8px;
+  align-items: flex-start;
+}
+.cp-yt-frame iframe {
+  width: 240px;
+  height: 135px;
+  border: 0;
+  border-radius: 6px;
+  display: block;
+}
+.cp-yt-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  max-width: 480px;
+  line-height: 1.5;
+}
+
+.cp-keys td {
+  padding: 4px 8px 4px 0;
+  vertical-align: top;
+}
+
+/* ---- narrow screens: tracks move above the roll ---- */
+@media (max-width: 760px) {
+  /* bars become single scrolling rows so the roll keeps the screen */
+  .cp-app,
+  .cp-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cp-app > *,
+  .cp-bar > * {
+    flex: none;
+  }
+  .cp-title {
+    width: 130px;
+  }
+  .cp-spacer {
+    display: none;
+  }
+  .cp-end {
+    margin-left: 0;
+  }
+  .cp-group {
+    padding: 0 8px;
+  }
+  .cp-body {
+    flex-direction: column;
+  }
+  .cp-tracks {
+    width: auto;
+    max-height: 32%;
+    border-right: 0;
+    border-bottom: 1px solid var(--cp-border);
+  }
+  .cp-song {
+    flex-direction: column;
+    gap: 16px;
+  }
+}
+
+/* chord stamp + drum panels share the song panel's column layout */
+.cp-chords {
+  height: 210px;
+}
+.cp-chords section {
+  flex: 0 1 380px;
+}
+.cp-chords .cp-degrees {
+  flex-basis: 560px;
+}
+.cp-chord-text {
+  width: 210px;
+}
+.cp-chords h4 .cp-check {
+  margin-left: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.cp .cp-degrees .cp-chips button {
+  display: grid;
+  gap: 1px;
+  height: auto;
+  min-width: 54px;
+  padding: 5px 8px;
+}
+.cp-roman {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+/* per-track FX / sidechain selects */
+.cp-fxrow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.cp-fxrow label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cp .cp-fxrow select {
+  height: 24px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+/* ---- icons ---- */
+.cp button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.cp .cp-name {
+  justify-content: flex-start;
+}
+.cp-ico {
+  flex: none;
+  display: block;
+}
+.cp-kind {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--c);
+}
+.cp-eye.off {
+  color: var(--dim);
+  opacity: 0.7;
+}
+.cp-eye:not(.off) {
+  color: var(--text);
+}
+.cp-track.active .cp-eye:not(.off) {
+  color: var(--c);
+}
+.cp-seg button svg {
+  display: block;
+}
+@media (max-width: 1700px) {
+  .cp-lbl {
+    display: none;
+  }
+}
+
+.cp-sliders input[type="range"] {
+  width: 100%;
+  min-width: 0;
+}
+
+/* the show-off entry point stands out from the file buttons */
+.cp .cp-showoff {
+  border-color: rgba(138, 180, 255, 0.55);
+  background: linear-gradient(135deg, rgba(110, 231, 194, 0.14), rgba(138, 180, 255, 0.14), rgba(199, 155, 255, 0.14));
+}
+.cp .cp-showoff:hover {
+  border-color: #8ab4ff;
+}
+
+/* add-track menu + inline rename */
+.cp-addwrap {
+  position: relative;
+  margin: 10px 10px 2px;
+}
+.cp .cp-addwrap .cp-add {
+  width: 100%;
+  margin: 0;
+}
+.cp-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--cp-raised);
+  border: 1px solid var(--cp-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.cp .cp-menu button {
+  justify-content: flex-start;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.cp .cp-menu button:hover {
+  background: var(--cp-border);
+}
+.cp-menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--cp-border);
+}
+.cp .cp-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+.cp-notice {
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* selected track: remove button sits with the other per-track settings, so the name keeps its room */
+.cp-fxrow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.cp .cp-del {
+  grid-column: 3;
+  justify-self: end;
+  width: 24px;
+  height: 24px;
+}
+.cp .cp-del:hover {
+  border-color: #e05d5d;
+  color: #e05d5d;
+}
+.cp-load {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  flex: none;
+  font-size: 0;
+  animation: cpPulse 1s ease-in-out infinite;
+}
+@keyframes cpPulse {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+
+/* stem splitter progress */
+.cp-prog {
+  display: grid;
+  gap: 8px;
+}
+.cp-prog-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cp-border);
+  overflow: hidden;
+}
+.cp-prog-bar > div {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #6ee7c2, #8ab4ff, #c79bff);
+  transition: width 0.25s;
+}
+.cp-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* dropdown menus in the app bar */
+.cp-dd {
+  position: relative;
+}
+.cp .cp-dd > button svg:last-child {
+  opacity: 0.6;
+  margin-left: -2px;
+}
+.cp-menu.cp-menu-down {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: auto;
+  right: 0;
+  min-width: 300px;
+}
+.cp-menu-item hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--cp-border);
+}
+.cp .cp-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cp .cp-menu button:disabled:hover {
+  background: transparent;
+}
+
+/* global status bar: background jobs (stem splitting) + notices, visible on every track and tab */
+.cp-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--cp-panel);
+  border-top: 1px solid var(--cp-border);
+  font-size: 12px;
+  color: var(--dim);
+}
+.cp-job {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cp-job-title {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cp-job .cp-prog-bar {
+  width: 200px;
+  flex: none;
+}
+.cp-job-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp .cp-job button {
+  height: 20px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.cp-prog-bar.indeterminate > div {
+  width: 35%;
+  animation: cpSlide 1.1s ease-in-out infinite;
+}
+@keyframes cpSlide {
+  0% { margin-left: -35%; }
+  100% { margin-left: 100%; }
+}

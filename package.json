@@ -6,12 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "copy-ort": "node scripts/copy-ort.mjs",
+    "predev": "node scripts/copy-ort.mjs",
+    "prebuild": "node scripts/copy-ort.mjs"
   },
   "dependencies": {
+    "@coderline/alphatab": "^1.8.4",
+    "fflate": "^0.8.3",
     "next": "16.3.6",
+    "onnxruntime-web": "^1.30.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "smplr": "^1.1.0",
+    "tone": "^15.1.22"
   },
   "devDependencies": {
     "@types/node": "^20",

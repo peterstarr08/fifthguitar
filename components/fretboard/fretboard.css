@@ -1,0 +1,201 @@
+.fb-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.fb-target {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.fb-target-label {
+  color: var(--dim);
+  font-size: 14px;
+}
+.fb-target-note {
+  font-family: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  font-size: 40px;
+  line-height: 1;
+  color: var(--amber);
+  letter-spacing: 0.5px;
+}
+.fb-score {
+  text-align: right;
+}
+.fb-score .num {
+  display: block;
+  font-size: 18px;
+}
+.fb-score .lbl {
+  display: block;
+}
+
+.fb-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px 10px;
+}
+
+.fb-board {
+  position: relative;
+  display: inline-block;
+}
+
+.fb-fretnums {
+  display: flex;
+}
+.fb-corner {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  width: 32px;
+  flex-shrink: 0;
+  background: var(--panel);
+}
+.fb-fretnum {
+  width: 44px;
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 4px;
+  scroll-snap-align: start;
+}
+
+.fb-markers {
+  position: absolute;
+  left: 32px;
+  right: 0;
+  top: 22px;
+  bottom: 0;
+  pointer-events: none;
+}
+.fb-marker,
+.fb-marker-pair {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.fb-marker {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(230, 226, 216, 0.12);
+}
+.fb-marker-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+.fb-marker-pair .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(230, 226, 216, 0.12);
+}
+
+.fb-row {
+  display: flex;
+  --string-h: 1px;
+  background-image: linear-gradient(var(--dim), var(--dim));
+  background-repeat: no-repeat;
+  background-position: 32px center;
+  background-size: calc(100% - 32px) var(--string-h);
+}
+.fb-row.string-1 {
+  --string-h: 1px;
+}
+.fb-row.string-2 {
+  --string-h: 1.25px;
+}
+.fb-row.string-3 {
+  --string-h: 1.75px;
+}
+.fb-row.string-4 {
+  --string-h: 2.25px;
+}
+.fb-row.string-5 {
+  --string-h: 2.75px;
+}
+.fb-row.string-6 {
+  --string-h: 3.25px;
+}
+
+.fb-string-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fb-cell {
+  width: 44px;
+  height: 40px;
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.fb-cell.open {
+  border-left: none;
+  border-right: 3px solid var(--text);
+}
+.fb-cell:hover:not(:disabled) {
+  background: rgba(127, 163, 196, 0.12);
+}
+.fb-cell:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.fb-cell.correct {
+  background: rgba(86, 199, 160, 0.55);
+}
+.fb-cell.wrong {
+  background: rgba(224, 96, 90, 0.55);
+}
+.fb-cell.reveal {
+  background: rgba(224, 168, 74, 0.55);
+}
+
+@media (pointer: coarse) {
+  /* Height only — width must stay in lockstep with CELL_W in Fretboard.tsx,
+     since marker positions are computed in JS from that constant. */
+  .fb-cell {
+    height: 48px;
+  }
+}
+
+@media (max-width: 480px) {
+  .fb-prompt {
+    padding: 12px 14px;
+  }
+  .fb-target-note {
+    font-size: 32px;
+  }
+}
