@@ -29,16 +29,23 @@ export default function VelocityLane({ store }: { store: Store }) {
     let start: Map<number, number> | null = null; // selection's velocities when the drag began
     let startVel = 0; // velocity of the grabbed note when the drag began
 
+    // cv.width / height clear the canvas and ResizeObserver runs just before paint: repaint now, not next rAF (blank frame)
     const resize = () => {
-      W = el.clientWidth;
-      H = el.clientHeight;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      cv.width = Math.round(W * dpr);
-      cv.height = Math.round(H * dpr);
+      const bw = Math.round(w * dpr);
+      const bh = Math.round(h * dpr);
+      if (w === W && h === H && bw === cv.width && bh === cv.height) return;
+      W = w;
+      H = h;
+      cv.width = bw;
+      cv.height = bh;
       cv.style.width = `${W}px`;
       cv.style.height = `${H}px`;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      dirty = true;
+      draw();
+      dirty = false;
     };
 
     const TOP = 10;
@@ -60,8 +67,8 @@ export default function VelocityLane({ store }: { store: Store }) {
         g.lineTo(W, y);
       }
       g.stroke();
-      if (t.kind !== "audio" && !t.hidden) {
-        for (const n of t.notes) {
+      if (!t.hidden) {
+        for (const n of store.scopeNotes(t)) {
           const x = Math.round(xOf(n)) + 0.5;
           if (x < GUTTER - 4 || x > W + 4) continue;
           const sel = store.selection.has(n.id);
@@ -95,7 +102,7 @@ export default function VelocityLane({ store }: { store: Store }) {
     const pick = (sx: number): Note | null => {
       let best: Note | null = null;
       let bd = HIT + 1;
-      for (const n of store.track.notes) {
+      for (const n of store.scopeNotes()) {
         const d = Math.abs(xOf(n) - sx);
         if (d <= bd) {
           bd = d;
@@ -110,7 +117,7 @@ export default function VelocityLane({ store }: { store: Store }) {
       if (start && start.size > 1 && start.has(n.id)) {
         // relative move of the whole selection
         const d = v - startVel;
-        for (const m of store.track.notes) {
+        for (const m of store.scopeNotes()) {
           const o = start.get(m.id);
           if (o !== undefined) m.vel = Math.max(1, Math.min(127, o + d));
         }
@@ -126,7 +133,7 @@ export default function VelocityLane({ store }: { store: Store }) {
     };
     const down = (e: PointerEvent) => {
       const { sx, sy } = local(e);
-      if (sx < GUTTER || store.track.kind === "audio" || store.track.hidden) return;
+      if (sx < GUTTER || store.track.hidden) return;
       const n = pick(sx);
       if (!n) return;
       el.setPointerCapture(e.pointerId);

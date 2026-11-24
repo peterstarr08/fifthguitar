@@ -1,5 +1,5 @@
 import { voiceChord, type Chord } from "./chords";
-import { DRUM_ROWS, PITCH_MAX, PITCH_MIN, barTicks, gridTicks, newId, totalTicks, type Note, type Project, type TrackKind } from "./model";
+import { BEND_PRESETS, PITCH_MAX, drumRows, PITCH_MIN, barTicks, gridTicks, newId, sameBend, totalTicks, type Note, type Project, type TrackKind } from "./model";
 import { hasScale, inScale, snapToScale, stepInScale } from "./scales";
 import type { Store } from "./store";
 
@@ -9,15 +9,15 @@ const selected = (s: Store) => (s.track.hidden ? [] : s.track.notes.filter((n) =
 const grid = (s: Store) => gridTicks(s.project, s.gridDiv);
 
 export const rowOfPitch = (kind: string, pitch: number) =>
-  kind === "drums" ? DRUM_ROWS.findIndex((r) => r.pitch === pitch) : PITCH_MAX - pitch;
+  kind === "drums" ? drumRows.list.findIndex((r) => r.note === pitch) : PITCH_MAX - pitch;
 export const pitchOfRow = (kind: string, row: number) =>
-  kind === "drums" ? DRUM_ROWS[row].pitch : PITCH_MAX - row;
+  kind === "drums" ? (drumRows.list[row]?.note ?? 36) : PITCH_MAX - row;
 export const rowCount = (kind: string) =>
-  kind === "drums" ? DRUM_ROWS.length : kind === "audio" ? 1 : PITCH_MAX - PITCH_MIN + 1;
+  kind === "drums" ? drumRows.list.length : PITCH_MAX - PITCH_MIN + 1;
 
 export function selectAll(s: Store) {
   if (s.track.hidden) return;
-  s.selection = new Set(s.track.notes.map((n) => n.id));
+  s.selection = new Set(s.scopeNotes().map((n) => n.id));
   s.emit("project");
 }
 
@@ -65,7 +65,7 @@ export function velocity(s: Store, delta: number) {
 /** Snap starts to the grid (selection, or the whole track if nothing is selected). */
 export function quantize(s: Store) {
   const g = grid(s);
-  const sel = s.selection.size ? selected(s) : s.track.hidden ? [] : s.track.notes;
+  const sel = s.selection.size ? selected(s) : s.track.hidden ? [] : s.scopeNotes();
   s.edit(() => sel.forEach((n) => (n.tick = Math.round(n.tick / g) * g)));
 }
 
@@ -73,7 +73,7 @@ export function copy(s: Store) {
   const sel = selected(s);
   if (!sel.length) return;
   const t0 = Math.min(...sel.map((n) => n.tick));
-  clipboard = sel.map((n) => ({ ...n, tick: n.tick - t0 }));
+  clipboard = sel.map((n) => ({ ...n, item: undefined, tick: n.tick - t0 })); // owner is decided again where it lands
 }
 
 export function cut(s: Store) {
@@ -83,7 +83,7 @@ export function cut(s: Store) {
 
 function insert(s: Store, notes: Note[], at: number) {
   if (s.track.hidden) return void s.toast("This track is hidden: show it (eye icon, H) to edit it.");
-  const made = notes.map((n) => ({ ...n, id: newId(), tick: n.tick + at }));
+  const made = notes.map((n) => ({ ...n, id: newId(), item: undefined, tick: n.tick + at })); // untagged: fitItems gives them to the item they land in
   s.edit(() => {
     s.track.notes.push(...made);
     const need = Math.max(...made.map((n) => n.tick + n.dur));
@@ -117,6 +117,37 @@ export function toggleGlide(s: Store) {
   if (!sel.length) return;
   const on = !sel.every((n) => n.glide);
   s.edit(() => sel.forEach((n) => (n.glide = on ? true : undefined)));
+}
+
+const bendIndex = (n: Note) => Math.max(0, BEND_PRESETS.findIndex((b) => sameBend(b.curve, n.bend)));
+
+/** Step the selection through the bend presets (none, 1/2 ... 2, bend + release, pre-bend + release), starting from the first note's. */
+export function cycleBend(s: Store, dir = 1) {
+  const sel = selected(s);
+  if (!sel.length) return;
+  const kind = s.track.kind;
+  if (kind === "drums" || kind === "none") return;
+  const next = BEND_PRESETS[(bendIndex(sel[0]) + dir + BEND_PRESETS.length) % BEND_PRESETS.length];
+  s.edit(() => sel.forEach((n) => (n.bend = next.curve ? next.curve.map((p) => ({ ...p })) : undefined)));
+  s.toast(kind === "synth" ? `${next.label} (only the guitar and bass tracks play bends)` : next.label, 1800);
+}
+
+/** Toggle vibrato on the selection (all on unless they already are). */
+export function toggleVibrato(s: Store) {
+  const sel = selected(s);
+  if (!sel.length || s.track.kind === "drums" || s.track.kind === "none") return;
+  const on = !sel.every((n) => n.vib);
+  s.edit(() => sel.forEach((n) => (n.vib = on ? true : undefined)));
+  s.toast(on ? "Vibrato on" : "Vibrato off", 1400);
+}
+
+/** Toggle palm mute on the selection (all on unless they already are). */
+export function togglePalmMute(s: Store) {
+  const sel = selected(s);
+  if (!sel.length || s.track.kind === "drums" || s.track.kind === "none") return;
+  const on = !sel.every((n) => n.pm);
+  s.edit(() => sel.forEach((n) => (n.pm = on ? true : undefined)));
+  s.toast(on ? "Palm mute on" : "Palm mute off", 1400);
 }
 
 /** Add notes (optionally clearing some first) as ONE undo step; grows the project to fit; selects the new notes. */

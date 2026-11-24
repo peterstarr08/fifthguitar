@@ -1,5 +1,5 @@
 import { unzipSync, strFromU8 } from "fflate";
-import { DRUM_ROWS, PPQ, barTicks, bumpIdPast, newId, COLORS, type Note, type Project, type Track, type TrackKind } from "./model";
+import { GM_NOTES, PPQ, barTicks, bumpIdPast, migrateProject, newId, padsOf, COLORS, type BendPoint, type Note, type Project, type Track, type TrackKind } from "./model";
 
 /*
  * MusicXML (score-partwise 4.0) save/load.
@@ -12,11 +12,19 @@ import { DRUM_ROWS, PPQ, barTicks, bumpIdPast, newId, COLORS, type Note, type Pr
  */
 
 const FIELD = "fifthguitar";
+const BEND_TAG = "fg-bend:";
+const VIB_TAG = "fg-vib";
+const PM_TAG = "fg-pm";
+const DEAD_TAG = "fg-dead";
+const ITEM_TAG = "fg-item:"; // id of the MIDI item that owns the note (items may overlap)
+const GRACE_TAG = "fg-grace:";
 const STEPS: [string, number][] = [["C", 0], ["C", 1], ["D", 0], ["D", 1], ["E", 0], ["F", 0], ["F", 1], ["G", 0], ["G", 1], ["A", 0], ["A", 1], ["B", 0]];
 const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 // where each drum row sits on the percussion staff
-const DRUM_DISPLAY: Record<number, [string, number]> = { 36: ["F", 4], 37: ["E", 5], 38: ["C", 5], 39: ["D", 5], 42: ["G", 5], 45: ["A", 4], 46: ["A", 5], 49: ["B", 5] };
-const DRUM_NAMES = new Map<number, string>(DRUM_ROWS.map((r) => [r.pitch, r.name]));
+const DRUM_DISPLAY: Record<number, [string, number]> = {
+  35: ["E", 4], 36: ["F", 4], 41: ["D", 4], 43: ["G", 4], 45: ["A", 4], 47: ["B", 4], 38: ["C", 5], 39: ["D", 5], 37: ["E", 5], 44: ["F", 5],
+  42: ["G", 5], 46: ["A", 5], 49: ["B", 5], 40: ["C", 6], 48: ["D", 6], 50: ["E", 6], 51: ["F", 6], 57: ["G", 6],
+};
 export const GM_PROGRAM: Record<string, number> = {
   "Clean Electric": 28, Nylon: 25, Steel: 26, "Jazz Clean": 27, Overdrive: 30, Distortion: 31, Muted: 29,
   Finger: 34, Pick: 35, "Synth Bass": 39, Slap: 37, "808 Sub": 39,
@@ -41,7 +49,7 @@ export function fromSidecar(json: string): Project | null {
   try {
     const o = JSON.parse(json);
     if (o?.app !== FIELD || !Array.isArray(o.project?.tracks)) return null;
-    return o.project as Project;
+    return migrateProject(o.project as Project);
   } catch {
     return null;
   }
@@ -57,11 +65,74 @@ interface Seg {
   tieStart: boolean;
   tieStop: boolean;
   glide: boolean;
+  bend?: BendPoint[];
+  vib: boolean;
+  pm: boolean;
+  str?: number;
+  fret?: number;
+  dead: boolean;
+  item?: number;
+  grace?: "before" | "on";
 }
 interface Group {
   tick: number;
   dur: number;
   segs: Seg[];
+}
+
+/** Bend / vibrato as MusicXML <technical>: the standard <bend> for other programs, our exact curve in <other-technical>. */
+function technical(s: Seg): string {
+  if (!s.bend && !s.vib && !s.pm && s.str === undefined && !s.dead && !s.grace && s.item === undefined) return "";
+  let x = "<technical>";
+  if (s.str !== undefined && s.fret !== undefined) x += `<string>${s.str}</string><fret>${s.fret}</fret>`;
+  if (s.dead) x += `<other-technical>${DEAD_TAG}</other-technical>`;
+  if (s.item !== undefined) x += `<other-technical>${ITEM_TAG}${s.item}</other-technical>`;
+  if (s.grace) x += `<other-technical>${GRACE_TAG}${s.grace}</other-technical>`;
+  if (s.bend) {
+    const peak = s.bend.reduce((m, p) => (Math.abs(p.semis) > Math.abs(m) ? p.semis : m), 0);
+    const last = s.bend[s.bend.length - 1].semis;
+    x += `<bend><bend-alter>${peak}</bend-alter>${s.bend[0].semis ? "<pre-bend/>" : ""}${Math.abs(last) < Math.abs(peak) ? "<release/>" : ""}</bend>`;
+    x += `<other-technical>${BEND_TAG}${s.bend.map((p) => `${p.t}:${p.semis}`).join(",")}</other-technical>`;
+  }
+  if (s.vib) x += `<other-technical>${VIB_TAG}</other-technical>`;
+  if (s.pm) x += `<other-technical>${PM_TAG}</other-technical>`;
+  return x + "</technical>";
+}
+
+/** Read bend / vibrato back from a note's <technical>. */
+function readTechnical(el: Element, note: Note) {
+  for (const t of Array.from(el.querySelectorAll("notations > technical > other-technical"))) {
+    const v = t.textContent ?? "";
+    if (v === DEAD_TAG) note.dead = true;
+    else if (v.startsWith(ITEM_TAG)) note.item = Number(v.slice(ITEM_TAG.length)) || undefined;
+    else if (v.startsWith(GRACE_TAG)) note.grace = v.endsWith("on") ? "on" : "before";
+    else if (v === VIB_TAG) note.vib = true;
+    else if (v === PM_TAG) note.pm = true;
+    else if (v.startsWith(BEND_TAG)) {
+      const pts = v.slice(BEND_TAG.length).split(",").map((q) => q.split(":").map(Number));
+      if (pts.length && pts.every(([a, b]) => Number.isFinite(a) && Number.isFinite(b))) note.bend = pts.map(([t, semis]) => ({ t, semis }));
+    }
+  }
+  const str = parseInt(el.querySelector("notations > technical > string")?.textContent ?? "", 10);
+  const fret = parseInt(el.querySelector("notations > technical > fret")?.textContent ?? "", 10);
+  if (str >= 1 && fret >= 0) {
+    note.str = str;
+    note.fret = fret;
+  }
+  if (!note.bend) {
+    // a bend written by another program: up by bend-alter, or pre-bent, optionally released
+    const b = el.querySelector("notations > technical > bend");
+    const alter = parseFloat(b?.querySelector("bend-alter")?.textContent ?? "");
+    if (b && Number.isFinite(alter) && alter) {
+      const pre = !!b.querySelector("pre-bend");
+      const rel = !!b.querySelector("release");
+      note.bend = pre
+        ? [{ t: 0, semis: alter }, ...(rel ? [{ t: 0.4, semis: alter }, { t: 0.7, semis: 0 }] : [])]
+        : rel
+          ? [{ t: 0, semis: 0 }, { t: 0.25, semis: alter }, { t: 0.55, semis: alter }, { t: 0.85, semis: 0 }]
+          : [{ t: 0, semis: 0 }, { t: 0.3, semis: alter }];
+    }
+  }
 }
 
 /** Cut notes at barlines (tied across) and bucket them per measure. */
@@ -74,7 +145,7 @@ function segmentByMeasure(notes: Note[], bar: number, bars: number): Seg[][] {
       const m = Math.floor(t / bar);
       if (m >= bars) break;
       const stop = Math.min(end, (m + 1) * bar);
-      out[m].push({ tick: t, dur: stop - t, pitch: n.pitch, vel: n.vel, tieStop: t > n.tick, tieStart: stop < end, glide: !!n.glide && t === n.tick });
+      out[m].push({ tick: t, dur: stop - t, pitch: n.pitch, vel: n.vel, tieStop: t > n.tick, tieStart: stop < end, glide: !!n.glide && t === n.tick, bend: t === n.tick ? n.bend : undefined, vib: !!n.vib && t === n.tick, pm: !!n.pm, str: t === n.tick ? n.str : undefined, fret: t === n.tick ? n.fret : undefined, dead: !!n.dead, grace: t === n.tick ? n.grace : undefined, item: t === n.tick ? n.item : undefined });
       t = stop;
     }
   }
@@ -102,7 +173,7 @@ function toVoices(segs: Seg[]): Group[][] {
 
 export function exportMusicXml(p: Project): string {
   const bar = barTicks(p);
-  const parts = p.tracks.filter((t) => t.kind !== "audio");
+  const parts = p.tracks.filter((t) => t.kind !== "none" || t.notes.length); // empty / audio-only tracks have no score part; the sidecar carries them
   const o: string[] = [];
   o.push('<?xml version="1.0" encoding="UTF-8"?>');
   o.push('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">');
@@ -114,8 +185,8 @@ export function exportMusicXml(p: Project): string {
     const id = `P${t.id}`;
     o.push(`<score-part id="${id}"><part-name>${esc(t.name)}</part-name>`);
     if (t.kind === "drums") {
-      for (const r of DRUM_ROWS) o.push(`<score-instrument id="${id}-I${r.pitch}"><instrument-name>${r.name}</instrument-name></score-instrument>`);
-      for (const r of DRUM_ROWS) o.push(`<midi-instrument id="${id}-I${r.pitch}"><midi-channel>10</midi-channel><midi-unpitched>${r.pitch + 1}</midi-unpitched></midi-instrument>`);
+      for (const r of padsOf(t)) o.push(`<score-instrument id="${id}-I${r.note}"><instrument-name>${esc(r.name)}</instrument-name></score-instrument>`);
+      for (const r of padsOf(t)) o.push(`<midi-instrument id="${id}-I${r.note}"><midi-channel>10</midi-channel><midi-unpitched>${r.note + 1}</midi-unpitched></midi-instrument>`);
     } else {
       o.push(`<score-instrument id="${id}-I1"><instrument-name>${esc(t.preset)}</instrument-name></score-instrument>`);
       o.push(`<midi-instrument id="${id}-I1"><midi-channel>${(parts.indexOf(t) % 9) + 1}</midi-channel><midi-program>${GM_PROGRAM[t.preset] ?? 81}</midi-program></midi-instrument>`);
@@ -161,7 +232,8 @@ export function exportMusicXml(p: Project): string {
             if (s.tieStart) x += '<tie type="start"/>';
             if (drums) x += `<instrument id="${id}-I${s.pitch}"/>`;
             x += `<voice>${voice}</voice>`;
-            if (s.tieStop || s.tieStart || s.glide) x += `<notations>${s.tieStop ? '<tied type="stop"/>' : ""}${s.tieStart ? '<tied type="start"/>' : ""}${s.glide ? '<slide type="start" number="1"/>' : ""}</notations>`;
+            if (s.dead) x += "<notehead>x</notehead>";
+            if (s.tieStop || s.tieStart || s.glide || s.bend || s.vib || s.pm || s.str !== undefined || s.dead || s.grace || s.item !== undefined) x += `<notations>${s.tieStop ? '<tied type="stop"/>' : ""}${s.tieStart ? '<tied type="start"/>' : ""}${s.glide ? '<slide type="start" number="1"/>' : ""}${technical(s)}</notations>`;
             x += "</note>";
             o.push(x.replace("<note>", `<note dynamics="${((s.vel * 100) / 90).toFixed(1)}">`));
           });
@@ -191,15 +263,12 @@ export async function readScoreFile(file: File): Promise<string> {
   return strFromU8(files[path]);
 }
 
-/** Map any GM percussion number onto one of our eight drum rows. */
+/** Percussion notes with no pad of their own, mapped onto the nearest General MIDI pad. */
+const GM_NEAREST: Record<number, number> = { 52: 49, 53: 51, 54: 42, 55: 49, 56: 37, 58: 49, 59: 51, 60: 50, 61: 47, 62: 37, 63: 45, 64: 43, 65: 48, 66: 47, 67: 37, 68: 37, 69: 42, 70: 42, 71: 37, 72: 37, 73: 37, 74: 37, 75: 37, 76: 37, 77: 37, 78: 37, 79: 37, 80: 37, 81: 37 };
+/** Map any GM percussion number onto one of the General MIDI pads (the note itself when it has a pad). */
 export function toDrumRow(midi: number): number {
-  if (DRUM_NAMES.has(midi)) return midi;
-  if (midi === 35) return 36;
-  if (midi === 40) return 38;
-  if (midi === 44) return 42;
-  if ([41, 43, 47, 48, 50].includes(midi)) return 45;
-  if ([51, 52, 53, 55, 57, 59].includes(midi)) return 49;
-  return 38;
+  if (GM_NOTES.has(midi)) return midi;
+  return GM_NEAREST[midi] ?? 38;
 }
 
 const kids = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
@@ -298,6 +367,7 @@ function parsePart(part: Element, instMidi: Map<string, number>, name: string, m
           const dyn = parseFloat(el.getAttribute("dynamics") ?? "");
           const note: Note = { id: newId(), tick, dur: Math.max(1, dur), pitch, vel: Math.max(1, Math.min(127, Math.round(Number.isFinite(dyn) ? dyn * 0.9 : 90))) };
           if (!unp && el.querySelector("notations > slide[type=start]")) note.glide = true;
+          if (!unp) readTechnical(el, note);
           notes.push(note);
           if (!unp && tieTypes.includes("start")) ties.set(pitch, note);
           break;
@@ -345,6 +415,8 @@ export function importMusicXml(xml: string): Project {
     beatUnit,
     bars: 1,
     youtube: side?.youtube,
+    mix: side?.mix,
+    sources: side?.sources,
     tracks: [],
   };
   proj.name ||= "Imported";
@@ -354,30 +426,42 @@ export function importMusicXml(xml: string): Project {
     const kind: TrackKind = (s?.kind as TrackKind) ?? (pp?.unpitched ? "drums" : pp && pp.notes.length && pp.notes.reduce((a, n) => a + n.pitch, 0) / pp.notes.length < 50 ? "bass" : "guitar");
     const id = s?.id ?? newId();
     bumpIdPast(id);
+    s?.items?.forEach((i) => bumpIdPast(i.id));
+    s?.chain?.forEach((d) => bumpIdPast(d.id));
     return {
       id,
       name: s?.name ?? pp?.name ?? `Track ${i + 1}`,
       kind,
-      preset: s?.preset ?? (kind === "drums" ? "Trap Kit" : kind === "bass" ? "808 Sub" : kind === "synth" ? "Trap Pluck" : "Clean Electric"),
+      preset: s?.preset ?? (kind === "drums" ? "Trap Kit" : kind === "bass" ? "808 Sub" : kind === "synth" ? "Supersaw Chords" : "Clean Electric"),
       color: s?.color ?? COLORS[i % COLORS.length],
       vol: s?.vol ?? -6,
       pan: s?.pan ?? 0,
       mute: s?.mute ?? false,
       solo: s?.solo ?? false,
       notes: pp?.notes ?? [],
-      audio: s?.audio,
+      clips: s?.clips,
+      items: s?.items,
+      chain: s?.chain,
       eq: s?.eq,
       eqSolo: s?.eqSolo,
       duck: s?.duck,
+      dry: s?.dry,
+      sendR: s?.sendR,
+      sendD: s?.sendD,
       fx: s?.fx,
+      synth: s?.synth,
+      drums: s?.drums,
+      pads: s?.pads,
+      drumSamples: s?.drumSamples,
       hidden: s?.hidden,
+      tuning: s?.tuning,
+      capo: s?.capo,
     };
   };
 
   const used = new Set<ParsedPart>();
   if (side) {
     side.tracks.forEach((st, i) => {
-      if (st.kind === "audio") return void proj.tracks.push(build(undefined, st, i));
       const pp = parsed.find((x) => x.id === `P${st.id}`);
       if (pp) used.add(pp);
       proj.tracks.push(build(pp, st, i));
@@ -389,6 +473,6 @@ export function importMusicXml(xml: string): Project {
   const measures = Math.max(0, ...parsed.map((p) => p.measures));
   proj.bars = Math.max(1, Math.min(256, Math.max(side?.bars ?? 0, measures, Math.ceil(lastTick / bar))));
   proj.tracks.forEach((t) => t.notes.sort((a, b) => a.tick - b.tick || a.pitch - b.pitch));
-  if (!proj.tracks.length) throw new Error("No parts found in that file.");
+  if (!proj.tracks.length && !side) throw new Error("No parts found in that file.");
   return proj;
 }

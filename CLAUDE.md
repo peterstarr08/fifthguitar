@@ -118,20 +118,33 @@ Implementation notes:
 
 ## The Composer (`/composer`)
 
-Piano-roll sketchpad with a fixed 5-track template (2 guitars, synth, bass, drums), per-track presets and mixer,
-undo/redo, clipboard, a velocity strip and a keyboard-first workflow (`?` in the app lists every shortcut).
+Piano-roll sketchpad and mini DAW built on **Reaper-style tracks**: a track is a generic container (a new project starts with
+none; *Add track* offers **Empty track** first), with an effect chain, EQ, sends and fader, that can hold **audio clips and MIDI
+items at the same time**. Its optional **instrument** (`Track.kind`: `guitar | synth | bass | drums | none`) decides whether the MIDI
+makes sound: with `kind: "none"` MIDI on the track is silent (the lane shows a "no instrument: silent" tag), audio clips always
+play. Undo / redo, clipboard, a velocity strip and a keyboard-first workflow (`?` in the app lists every shortcut).
 Dependencies: `tone` (synths, FX, channel strips, time-stretch), `smplr` (General MIDI soundfont samples for
 guitars/bass, fetched from a CDN on first use, with a plain-synth fallback) and `fflate` (reading `.mxl`). Drums are
-synthesised with Tone, so they need no downloads.
+synthesised with Tone (no downloads) or sampled (see the drum rack bullet).
 
 Features beyond the basic roll:
 
-- **Imported songs** (button, or drop a file on the page): become `kind: "audio"` tracks with a waveform drawn in the
-  roll (drag it to align), a per-song BPM (playback rate = project tempo / song BPM, pitch-preserving via Tone's
-  `GrainPlayer` when they differ) and an 8-band parametric **EQ** (`EqPanel.tsx`, presets in `eq.ts`) with a live
-  spectrum, plus a "solo band" audition. Decoded buffers live in `audio.ts` (`audioData`, keyed by track id), the
-  files themselves in IndexedDB (`persist.ts`) keyed by SHA-1, so projects reopen without re-importing; a missing
-  file shows a "Relink" button.
+- **Imported audio** (button, or drop a file on the page or **on a lane**): `Project.sources[key]` (`Source`: file name, own `bpm`, `start`,
+  `stem` / `of`) + clips on a track. A dropped / imported file makes a new track with one clip; dropping on a lane puts a clip on
+  that track at the pointer. Decoded buffers live in `audio.ts` (`audioData`, keyed by **source key** = content hash, shared by every
+  clip of that file), the files in IndexedDB (`persist.ts`) under the same SHA-1, so projects reopen without re-importing
+  (`restoreAudio` -> `store.attachAudio`); a missing file shows a "Relink" button on any track whose clips need it. Playback rate =
+  project tempo / source bpm, pitch-preserving via Tone's `GrainPlayer` when they differ. Each track has the 8-band parametric **EQ**
+  (`EqPanel.tsx`, presets in `eq.ts`) with a live spectrum and a "solo band" audition. Old projects (`kind: "audio"` tracks with
+  `Track.audio`) are converted by `migrateProject` (`model.ts`, run by `fromSidecar`): the song becomes a source plus a clip, a clip with
+  `len: 0` means "to the end of the file" and is fixed by `resolveClips` when the buffer decodes.
+- **Audio clips** (Reaper-style): `Track.clips?: Clip[]` (`model.ts`), each a slice of a source (`src`) placed in ticks (`tick`, `off` /
+  `len` / fades in source seconds, linear `gain`). Ticks-per-source-second is the source's own tempo (`ticksPerSec`, `clipTps(project, clip)`);
+  `store.setSource` shifts / rescales clips when a file's bpm / start change. Edits happen in the **arrangement** (the roll only draws
+  faint waveform ghosts): drag a clip (snapped) / its edges (trim) / **vertically onto another lane to move it to that track**
+  (`store.moveClipsTo`, one undo step) / **Alt-drag on a clip = slip edit** (`part "slip"` changes `Clip.off` only, clamped to the file, so after **S** both halves still hold the whole source and each can be slipped or trimmed outward) / Alt-drag on empty lane space = every clip of the track / Shift-click multi-select, **S** split at playhead, Delete,
+  Ctrl+D, gain / fades in the Song panel's *Clips* section. Undo snapshots include every track's clips. `Engine.startSongs` schedules one
+  Player (or GrainPlayer) + gain node per clip on the clip's track strip, with fade ramps; `clipsChanged()` re-anchors playback on edits.
 - **YouTube reference strip** (`YouTubeStrip.tsx`, shared helpers in `lib/youtube.ts`, also used by the Looper).
   Reference only: the iframe audio can't go through Web Audio, so no EQ/mixer. It follows the transport by polling
   (`engine.anchorVersion` tells it when to re-seek) and "Sync here" sets which video moment is bar 1.
@@ -144,15 +157,203 @@ Features beyond the basic roll:
   it anchors on the start instead and says so. Half/double readings are offered as chips. Pure functions, no
   DOM: when changing the algorithm, re-check it against synthetic signals (steady grooves, stray hits and a
   count-in at another tempo before the beat, swing, half-time, a silent break, jitter + drift, plain noise).
+- **Note length + ghost note**: the toolbar's *Note* dropdown sets the length of notes you add (`store.noteDiv` + `store.triplet`,
+  ticks via `noteTicks()` in `model.ts`); there are no number-key shortcuts for it any more (FL Studio style: `dawMode` is on by default, so the length of the last drawn / resized note is remembered, `store.lastLen`); **T** toggles triplets (two thirds as long). `linkGrid` is off by default; the grid is its own setting (default 1/16 = `gridDiv` 4), saved in localStorage by `store.setGrid` and restored on load. With the link on the snap
+  grid follows (`gridFor()`, so triplets land on a triplet grid). The roll draws a dashed *ghost note* under the cursor (Draw tool
+  only, never over an existing note / the gutter / a hidden track) at exactly the snapped position, row and length a click would
+  add (`ghostAt()` in `RollCanvas.tsx`, label shows the length). Track shortcuts moved to **Alt+number** (select), **Shift+number**
+  (mute), **Alt+Shift+number** (solo) because plain digits are note lengths. Gotcha fixed: repaint on `pointerleave` always, since the
+  ghost can appear without a mouse move (tool / length change) and was left stranded on screen.
+- **DAW-style note length** (toolbar ↔ button, `store.dawMode` + `store.lastLen`): when on, a click adds a note with the length of
+  the last note you drew by dragging or resized (`store.remember`, called from `RollCanvas` `up()`), still snapped to the grid;
+  `noteLen` returns it and the ghost note shows it (`ticksLabel`). Picking a length from the dropdown / number keys / T
+  (`setNote`) clears `lastLen`, so the explicit choice wins until the next drag. Off = the preset-length behaviour above.
+- **Synth engine** (`synth.ts` + `SynthEditor.tsx`, *Sound* panel): our own polyphonic subtractive synth on raw Web Audio nodes, one
+  small graph per note: up to 4 oscillator *layers* (saw / square / triangle / sine, 1-9 detuned + stereo-panned unison voices, pitch ratio
+  for octaves and inharmonic bell partials, level), noise, filter (LP / BP / HP, resonance, key-tracked cutoff, own ADSR + amount in
+  octaves), amp ADSR, a patch LFO (vibrato + filter mod through `detune`; **never `detune` on buffer sources**, see the soundfont gotcha),
+  and an FX tail (drive, chorus, width, delay, reverb, shimmer = reverb into a +12 PitchShift). Factory patches ship with every effect OFF (`FX0`: 0 / neutral width), so all main post-processing happens in the mixer (sends, bus
+  effects, Built-in FX); the editor's Effects card is still there to add a little locally. The unison stereo fan is fixed, not tied to `fx.width`.
+  `PATCHES` is the factory library (21 modern
+  pop / guitarist-producer sounds: supersaw chords / lead, saw pluck, glass / shimmer / warm / cloud pads, drone, swell, ambient texture,
+  vox pad, strings, brass, Rhodes / Wurli / lofi keys, bell, sub and Reese bass); `PATCH_NAMES` are listed first in the synth presets and
+  Sub / Reese are also bass presets. A patch is plain data (`Patch`); editing stores an override on the track, `Track.synth = {base, patch}`
+  (ignored once `preset` no longer equals `base`, saved in the sidecar), and the engine pushes it to the live voice with `setPatch` (FX apply
+  at once, oscillator / filter / envelope values on the next note) instead of rebuilding, so sliders don't glitch. To add a sound, add one
+  `patch({...})` entry. Checked headless: no errors, every tried preset produces output through the master. Sound quality itself is by ear.
+- **Mixer** (`Mixer.tsx`, toolbar *Mixer* / Shift+M; one bottom panel at a time with the editor, `panel` state in `Composer.tsx`): a channel
+  strip per track (level fader + live meter, pan, insert FX, sidechain duck, reverb / delay sends, M / S) and a master section. The
+  track list deliberately no longer has level / pan / FX / duck (it only has name, hide, mute, solo and the sound select). Engine: master is
+  `Volume -> Limiter -> destination`; per track `channel -> sendR / sendD (post-fader Gains) -> shared revBus / delBus -> returns -> master`,
+  plus a `Tone.Meter` per strip read by the mixer on rAF (DOM writes, no React state). Bus settings live in `Project.mix` (`MIX_DEFAULT`,
+  `store.setMix`; absent = defaults, saved in the sidecar); track sends are `Track.sendR / sendD`. Fader double-click resets.
+- **Synth UI** (the *Sound* panel, not a piano-roll tab): `SynthEditor.tsx` has a preset browser (prev / next + categorised popover, `PATCH_GROUPS` in `synth.ts`), rotary knobs
+  (drag / wheel / arrows, double-click = factory value), ADSR graphs and a live filter-response curve. Gotcha fixed: the "loading sounds"
+  indicator used to pulse its opacity (read as flicker while big sample sets downloaded); it is a slow spinner now, static under
+  `prefers-reduced-motion`. Nothing else re-renders when idle (measured: 0 DOM mutations in the track list over 3 s).
+- **Built-in FX switch** (`Track.dry`, mixer strip button; `Voice.setDry`): presets carry their own reverb / delay / chorus (guitar chains in
+  `guitarFx`, the legacy synths' `fx` lists, the synth engine's tail). `isSpace()` in `instruments.ts` picks those out (Reverb / FeedbackDelay /
+  Chorus) and `wireFx` reconnects the chain without them; tone-shaping (cabinet filters, drive) deliberately stays so a distorted guitar doesn't
+  go raw. The synth engine also has per-effect switches (`Patch.fxOff`, chips in the Effects card). Mixer labels: *Sidechain* (= `Track.duck`):
+  the track dips on every drum-track kick, then swells back (pumping / kick clarity).
+- **CSS gotcha (cost a real outage)**: `composer.css` has TWO `.cp-load` rules; never cut / replace by "from first match to marker". The roll,
+  tab strip, dock panels, YouTube strip and narrow-screen rules were deleted once that way and restored from `git show HEAD:` (so uncommitted
+  tweaks to them from before are gone; the bend-lane rules were rewritten at the end of the file). Commit more often; edit CSS with exact
+  small replacements. `next.config.ts` sets `devIndicators: false` (the dev badge sat over the track list and animates on every rebuild).
+- **Sampled orchestral / keys presets** (`SF_KEYS` in `instruments.ts`): synth tracks also offer GM soundfont instruments
+  (piano, strings, brass, sax, flute, choir, vibes, organ...) through the same `sampled()` / `loadPitchVoice` path as
+  guitars; failure to load falls back to the "Warm Keys" synth. Add an instrument by adding one line to `SF_KEYS`.
+  A DAW roadmap (clips, arrangement view, automation, bounce) is in `~/.claude/plans/do-we-have-good-stateful-rabin.md`.
+- **MIDI items, fades, crossfades, EQ on every track** (DAW roadmap, Reaper-style). `Track.items?: Item[]` (`model.ts`): boxes
+  that *own the notes starting inside them* (`itemAt`); absent = notes are implicit phrases (a gap over a bar) and the first
+  item edit materialises real ones (`store.itemsFor`, bar-aligned). Items on a track MAY overlap (Reaper-style; drawn topmost-last). Each note carries `Note.item` (its owner's id; `ownerOf` in `model.ts`, range fallback for untagged / older notes), so overlapping items keep separate notes; the tag is saved in the XML as `<other-technical>fg-item:<id></other-technical>` (items ride in the sidecar with the same ids). `store.fitItems()` (run by `sort()` / `end()`) tags new notes (the item being edited first) and grows or creates items so no note is ever outside one. Selecting an item never selects its notes; with the roll open Esc deselects, then closes. Items made automatically are not auto-length. Arrangement
+  (`Arrange.tsx`): click selects (Shift adds), drag moves items + notes, edges trim (never past a note
+  start: split instead), Ctrl-drag copies, double-click empty lane space adds an item, **S** splits at the playhead / **Delete** /
+  **Ctrl+D** / **Ctrl+A** act on items while the arrangement was the last thing clicked (`store.arrFocus`, so the same keys still edit
+  notes in the roll). Dock tab *Items* (`ItemPanel.tsx`): split / duplicate / delete / new, gain, fades (beats), curve. In
+  `Engine.range` an item's gain and fades scale each note's velocity (`itemFactor`) and no note rings past the item's end.
+  **Fades** are drawn with draggable white-square handles on the top corners of a selected clip or item; curves are
+  `Clip.shape` / `Item.shape` (`FadeShape`: linear / equal-power / S, `fadeCurve`). **Crossfades**: clips that partially overlap on
+  one track crossfade automatically over the overlap (`withCrossfades` in `model.ts`, used by both the engine and the drawing;
+  equal-power unless the clip picked a curve). Web Audio only has linear / exponential ramps, so curves are scheduled as short linear
+  segments. **EQ on every track** (dock *EQ* tab; MIDI and audio alike), as a device in the effect chain (next bullet). Verified headless
+  (a 6 kHz high-pass takes the synth's level down ~20 dB, an overlap crossfade measured smooth with the expected +3 dB bump). Gotchas fixed:
+  the first click on a freshly imported song's implicit clip hit-tested id 0 and then materialised new ids (nothing selected, first
+  drag / split did nothing: `clipsFor` now runs before the hit test), and the mixer's "FX: none" `<option>` had no `value`. Not done:
+  moving a clip / item to another track, overlapping MIDI items, a gain handle on the canvas, per-clip pitch / rate.
+- **Effect chain (Ableton-style) + layout** (`fxchain.ts`, `FxPanel.tsx`, **Shift+F**, the *FX* button on every track row / mixer strip).
+  `Track.chain?: FxDevice[]` replaces the old fixed insert preset: an ordered list of devices (EQ, compressor, drive, filter, chorus,
+  phaser, delay, reverb, widener, auto-filter), each with `on` (bypass) and parameter values `p`, defined by `FX_DEFS` (add a device =
+  one entry there + a `case` in `buildDevice`). The strip is `voice / song clips -> duck -> chain in order -> channel -> sends`; the
+  **EQ is a device too** (it is the strip's own 8-band filter block, edited in the EQ tab, wired wherever the "eq" device sits, so
+  EQ-before-compressor vs after is a drag away). No `chain` = derived by `chainOf` from the legacy `fx` preset + a trailing EQ with
+  stable negative ids; the first edit materialises it (`store.chainFor`; all `store.*Device` methods map the UI's id to a position
+  first). `Engine.applyChain` rebuilds the wiring only when the active ids / types / order change (bypass = left out) and otherwise
+  just pushes parameter values (`Built.set`), so sliders never glitch. Reordering is ◀ ▶ buttons (no drag yet).
+  **Layout**: the piano roll (`.cp-editor.cp-full`) is an overlay covering the whole arrangement area (Esc / "Arrangement" returns); sound /
+  mixer / FX remain bottom panels (`.cp-bottom`) that share height with the arrangement. The **track list is a Reaper-style panel**:
+  every row is the same fixed height (the arrangement's lane height, `--lane`), two lines (name / eye / M / S, then sound / FX / open
+  roll / edit sound / remove), and it is kept beside its lanes by `store.setLaneSync` (Arrange reports scroll + lane height, the list
+  translates itself; wheel over the list scrolls the arrangement via `setScrollLanes`). Rows align with lanes only while the YouTube
+  strip is closed. Selecting a track (click anywhere on its row) makes whichever panel is open show that track.
+- **Show-off follows the arrangement + stays light**: songs get their own band under the notes (one row per song track in arrangement order, `songs` in `Showcase.tsx`), each *clip* drawn where the arrangement puts it with its trim, gain and fades (`clipsOf` + `withCrossfades`), never superimposed on the notes; the loudness that feeds the grade / sparks comes from the clip under the playhead. Entering / leaving the view no longer rewinds (it pauses where the playhead is). **Perf rule**: the backdrop, glows, soft-light wash and vignette are painted into 1/5-resolution canvases (~16x/s) and stretched with one `drawImage` each; the main canvas is capped at 1.5 dpr and ~2.4 MP, particles at 650. Reason: nine full-screen composites per frame starved the main thread, which also runs the scheduler (`setInterval`, `LOOKAHEAD` is now 0.35 s) and Tone's `GrainPlayer` (songs whose BPM differs from the project's), so the music stuttered. Keep new full-screen effects out of the per-frame path.
+- **Right-click menus** (`ContextMenu.tsx`, `menus.ts`): `store.contextMenu(x, y, trackId, pre)` is registered by `Composer.tsx` (`openTrackMenu`, which appends the track items: rename, duplicate track, mute / solo / hide, move up / down, roll, FX chain, remove); the track rows call it directly and `Arrange.tsx`'s `ctx` (right-button pointerdown is ignored in `down`) selects what is under the pointer and passes clip / item items built by `menus.ts` (`audioClipMenu`, `midiItemMenu`). Audio ops live in the store: `chopClips(t, ids, step, spread)` cuts at every multiple of `step` ticks and, with `spread` > 1, deals the pieces alternately over that many tracks; `sendClips` moves / copies clips to a new track or to another audio track with the same `audio.key`; `duplicateTrack` / `cloneTrack` copy a track and share its decoded `audioData` (both tracks reload the same IndexedDB file by key). These track-creating ops are not undo steps (`restore` is index-based), so move clips back by hand. Don't name menu classes `cp-menu*`: the Open / Export dropdown owns them (menu styles are `cp-ctx*`).
+- **Instrument slot, moving MIDI between tracks, drum rack (GM pads)**: `store.setInstrument(id, kind, preset)` (track row select and the *Instrument*
+  card at the head of the FX chain) sets the instrument; the engine builds a voice only when `kind !== "none"` and drops it when it is
+  removed. MIDI items are dragged between lanes the same way as clips (`store.moveItemsTo`, items carry their notes, refused when it would
+  overlap an item on the destination). The empty project works because `store.track` falls back to `EMPTY_TRACK` (hidden, so every
+  editor shows its nothing-here state). **Drums are a rack of pads** (`Track.pads?: Pad[]`, default `GM_PADS`, the General MIDI percussion
+  map, channel 10: kick 36, rim 37, snare 38, clap 39, closed hat 42, pedal hat 44, open hat 46, toms 41-50, crash 49 / 57, ride 51, kick 2 35,
+  electric snare 40): a pad is `{note, name, sound, tune?, level?, decay?}` and `sound` is one of eight voices (`DrumSound`); toms are one
+  sound at several tunes. Voices (`drumVoice` in `instruments.ts`, `loadDrumKit` in `drumsampler.ts`) resolve `note -> pad -> sound` per hit
+  (`setPads`), notes without a pad are silent but still get an "unmapped" roll row (`drumRowsOf`); `drumRows.list` (model.ts) is kept
+  current by `Store.emit` for the active drum track and is what `rowCount` / `pitchOfRow` read. Edit pads in the roll dock *Drums* tab
+  (*Pads* section); `Track.drums` tweaks are keyed by pad note. MusicXML export writes one percussion instrument per pad, import maps any
+  GM number through `toDrumRow` (nearest pad for the ones we don't have). Keyboard-player drum keys keep using the eight base notes.
+- **MIDI item model v2 (Reaper-like item properties)**: `Item` gained `name`, `src` (length of its *content*, absent = `len`), `loop` (repeat the
+  content when `len > src`, on unless `false`) and `fit` (auto length: `len = src` = the notes' extent in whole bars, growing and shrinking).
+  An item owns the notes inside `[tick, tick + len)` (`itemSpan` = `len`: nothing is reserved beyond the visible box, so other items can be placed right
+  after you shrink one). Resizing never forgets notes: shortening goes through `store.resizeItem`, which parks the notes it no longer covers in `Item.hid`
+  (ticks relative to the item, saved with it, copied / split / moved with it, undo-safe) and stretching takes back the ones that fit again; longer than the
+  content (`src`) it repeats (`Engine.range` schedules the repeats, the arrangement draws them with dotted dividers and a ↻, a "(+n hidden)" tag shows parked
+  notes). Dragging the right edge is free (turns `fit` off; hold **Ctrl** to extend with empty room, `src` grows with `len`, instead of looping); the left edge still stops at the first note. `migrateProject` converts the older "kept silent tail"
+  items. `store.fitItems` keeps everything consistent: a note drawn past the end of the *selected* item with a free way extends that item
+  (no new bar-sized item), auto-length items follow their notes. `splitItems` / `mergeItems` /
+  `bakeLoops` bake repeats first (merge also bakes gain / fades into velocities and drops silent-tail notes, one undo step). **Item properties**: `ItemPanel.tsx`
+  (F2 or right-click > Item properties opens it as a bottom panel, also the roll's *Items* tab): name, start bar, length, loop source, auto length, gain, fades,
+  trim to notes, bake repeats, merge, split, duplicate. **Dragging items / clips between lanes**: the dragged thing is drawn in the lane under the pointer at its moved position (`drawMidi` / `drawAudio` take `only` / `skip` id sets), no lane highlight. **Ctrl+drag on empty lane space** draws an item (`drag.mode "draw"`, `store.addItemAt`), Ctrl-drag on an item copies.
+  **Piano roll shows the whole track** (Reaper-style: no per-item scope, no dimming, no header chip; `store.scopeNotes()` just returns every note, `focusItems()` is only used for drawing loop repeats and thin boundary lines of selected items). A note drawn / moved / pasted outside every item makes the selected item that ends before it (else the nearest item before it) simply grow to hold it; a new bar-aligned item is made only when there is no item before it. FL Studio style editing in the roll: Ctrl+drag empty space = marquee (any tool), Ctrl+drag
+  a note copies it, Ctrl+C / X / V paste at the playhead, Ctrl+B (and Ctrl+D) clone the selection after itself. **Play from**: toolbar toggle (`store.playFrom`,
+  `engine.editTick`): "here" continues from the playhead; "marker" starts from the last clicked / seeked position and Stop returns there.
+- **Free movement + track reorder**: in the roll and the arrangement `free(e, altOk)` (a closure helper next to `snapT` / `snap`) bypasses snapping while Alt is held, or Shift when it was *not* already down at pointer-down (Shift at the start is multi-select). Clip drags pass `altOk=false` because Alt at the start means "whole song", so there only Alt / Shift pressed mid-drag count. Track order: the grip in each row (`.cp-grip`, `startReorder` in `Composer.tsx`, pointer events so touch works) drags a row; the amber line is the drop slot; `store.moveTrack(id, to)` reorders `project.tracks` (not an undo step; ids don't change so the engine is untouched, the lanes, mixer and Alt+number follow the order). The Show-off view also reads imported songs' loudness from the waveform peaks (energy, mood, transient sparks), not just notes.
+- **Audio dropouts**: `engine.ts` replaces Tone's default context with `latencyHint: "playback"` (bigger output buffer, ~100 ms more
+  latency, far fewer underruns with many tracks); it must run before any Tone node exists, so never create Tone nodes at module load.
+  Known costs still open: clips whose source bpm differs from the project tempo use `Tone.GrainPlayer`, which schedules grains from the
+  main thread (stutters when the UI is busy; fix = pre-render stretched clips offline), and every track runs 8 EQ biquads + an FFT analyser
+  even when flat. A newly imported file gets `bpm = project tempo` (rate 1, plain `Player`).
+- **Keyboard player** (toolbar *Keys*, **Shift+K**; `keys.ts`, `KeysHud.tsx`): the computer keyboard plays the selected guitar / synth / bass /
+  drum track. Notes **sound while the key is held** (polyphonic, so chords work): `Voice.hold(pitch, vel)` returns a release function
+  (synth engine = amp / filter envelopes enter release, soundfont sampler = release ramp, Tone synths = `triggerAttack` / `triggerRelease`,
+  drums = one-shot), `engine.noteOn` wraps it. Lower row Z S X D C V G B H N J M , L . ; / = C..E, upper row Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P
+  one octave higher (`KEYS_MAP`); ← → shift the octave (`store.keys`). Drums: A kick, S snare, D clap, F hat, G open hat, H tom, J rim, K crash
+  (`DRUM_KEYS`; Z X C V B N M , repeat them). Held pitches live in `store.held` (refcounted) and bump `store.heldRev`; the roll repaints on that
+  (lit key + row tint, drum icons light up; every roll key is named in the gutter, and the reachable range (`reachLo`..+28) gets an amber edge bar + faint tint with the computer key's letter chip on each row) and `KeysHud` subscribes to it alone (`subscribeHeld`), so a key press
+  re-renders nothing else; it names the chord (`chordName`, with slash bass). Keys release on key up / window blur / switching it off. While
+  it is on, the mapped keys (incl. digits 2 3 5 6 7 9 0) don't trigger their usual shortcuts; Shift-chords still do. Not recorded into the roll.
+- **Drum sound editor + drum sampler** (roll dock *Drums* tab, section "Drum sounds"; `Track.drums` = per-drum `DrumTweak` {tune st, decay x, level dB, cymbal `layers` / `spread`}, applied live via `Voice.setDrums`). Synth kits (`drumVoice` in `instruments.ts`) build cymbals as stacked metallic layers from cached pre-rendered buffers (Tone's MetalSynth stacks made fast hat rolls choppy: 6 oscillators per layer, 3-4 layers per hit). **Sampled kits** (`drumsampler.ts`): preset names TR-808 / Casio RZ1 / LM-2 / MFB-512 / Roland CR-8000 / **My Kit** pull the free smpldsnds drum-machine samples (manifest + one file per drum picked by `pickSamples`, cached with the Cache API like the guitars; offline = falls back to the synth Trap Kit) into a one-buffer-source-per-hit voice with the same tune / decay (can only shorten) / level / layers, and a closed hat chokes the open one. My Kit starts from the TR-808 and lets any drum be replaced by an audio file (`store.setDrumSample`, file in IndexedDB under `drumsample:<sha1>`, `Track.drumSamples`, pushed with `Voice.setDrumSamples`); exported project files don't carry those files yet.
+- **Arrangement view = the main view; the piano roll is an editor panel over it** (`Arrange.tsx`; DAW roadmap phase 3). Layout of `.cp-main`:
+  the arrangement fills it (every track a lane on one timeline, `.cp-arr-slot`) and ONE bottom panel can be open under it, sharing the
+  height (it never covers the arrangement; the slot keeps at least 130 px, panels are capped at `100% - 140px`). Panels (`panel` state in
+  `Composer.tsx`): **Piano roll** (`.cp-editor`: roll + velocity / bend / tab / chords / drums / song / EQ dock; toolbar button, **Shift+E**,
+  or double-click a track item / clip; its top edge is a splitter, `edH`), **Sound** (`SynthEditor`, **Shift+I**, the track row's *Edit sound*;
+  no piano roll) and **Mixer** (**Shift+M**). **Esc** closes whichever is open. The toolbar is context-sensitive: with only the arrangement
+  showing it has transport, tempo / meter / bars, grid + snap, click / loop / follow and the three panel buttons; the draw / select / erase
+  tools, note length, triplet, key / scale / lock and row zoom appear only while the piano roll is open (and not for audio / drums where
+  they make no sense). The top app bar is deliberately slim (24 px controls on fine pointers). The editor is *always mounted* and hidden
+  with `visibility` (not `display:none`), because the roll's scroller owns the shared horizontal view (`store.view` x / ppt) and
+  `display:none` would reset `scrollLeft`; never conditionally render `RollCanvas`. Same architecture as the roll (closure state + rAF,
+  repaints only when `store.version` / view / playhead change); the lane header is `GUTTER` wide so bar lines line up with the roll.
+  Audio lanes draw clips (drag / trim / Alt-drag whole song / Shift multi-select, same rules as the roll). MIDI lanes draw *items* = notes
+  grouped into phrases (`regionsOf`, a gap over a bar starts a new one): click selects the item's notes (and the track), drag moves them.
+  Header buttons M / S / H. Wheel = scroll tracks, Shift+wheel = sideways, Ctrl+wheel = zoom (`store.view.zoomH`, registered by the roll),
+  Alt+wheel = lane height. Clip drag maths is duplicated between `Arrange.tsx` and `RollCanvas.tsx` (candidate for a shared helper).
+  Checked headless: import, split, move, play, open / close the editor.
 - **Composing helpers**: key + scale in the project (`scales.ts`; the roll shades in-key rows and tints roots) with a
   **scale lock** (`store.lock`) that snaps drawn / moved / nudged notes to the scale; a **chord stamp**
   (`chords.ts`, `ChordPanel.tsx`: typed symbols like Em9 / F#m7b5 / A/C#, diatonic degree chips, block / strum /
   arpeggio / octave-bounce / scale-run styles, writes at the playhead then advances it); **drum grooves + hat rolls**
   (`DrumPanel.tsx`, patterns in `actions.ts`). Stamps are one undo step each. `buildChordNotes` is pure.
 - **Henson-style sound**: per-track insert **FX** presets (`makeFx` in `instruments.ts`) and a **sidechain duck**
-  (every drum-track kick schedules a gain dip on the track's `duck` gain node in `engine.range`), plus a per-note
-  **glide** flag (key G) that the engine plays as a chromatic slide into the next note. Both ride in the sidecar
-  (FX / duck) or the XML (`<slide>`).
+  (every drum-track kick schedules a gain dip on the track's `duck` gain node in `engine.range`). FX / duck ride in
+  the sidecar.
+- **Guitar / bass articulations** (`sampler.ts`): the sampled guitars and basses no longer go through smplr's
+  `Soundfont` (it keeps each voice's source node private, so a note can't change pitch once started). `loadPitchVoice`
+  fetches the same MusyngKite soundfont files (same cache) and plays each note as ONE buffer source with automated
+  pitch, so these are continuous curves with no re-attack: **bend** (`Note.bend`, a `{t, semis}[]` curve; key **U** /
+  Shift+U cycles `BEND_PRESETS` in `model.ts`: ½, 1, 1½, 2, bend + release, pre-bend + release), **vibrato**
+  (`Note.vib`, key **W**) and **glide** (`Note.glide`, key G: one real slide into the next note, which is then not
+  re-picked, see `isSlideTarget` in `engine.ts`). Voices opt in with `Voice.bendable`; synth voices ignore bends and
+  vibrato and keep the old chromatic-staircase glide. Gotcha found in a real browser: Tone's wrapped context gives
+  sources **no `detune`** (smplr guards for it too), so pitch is automated on `playbackRate`, where an
+  `exponentialRampToValueAtTime` is exactly linear in cents. Saved in the XML as a standard `<bend>` (other programs)
+  plus the exact curve in `<other-technical>fg-bend:t:semis,...</other-technical>` / `fg-vib`, and `<slide>` for glide.
+  Guitar Pro import (`gp.ts`) maps alphaTab `bendPoints` (value = half-semitones, offset 0-60 along the note) and
+  vibrato / palm mute onto these fields (untested against a real tab with bends). **Palm mute** (`Note.pm`, key **X**): a
+  low-pass (900 Hz + velocity) and a short release in the sampler, a dot on the note in the roll, `fg-pm` in the XML. Not
+  done yet: harmonics, multi-velocity samples. Dead notes are supported (see the Tab view below).
+  **Bend tab** (`BendLane.tsx`, guitar / bass only): presets plus a lane sharing the roll's horizontal view; the first
+  selected note gets draggable handles (click in the note adds a point, Alt-click / double-click a handle deletes it,
+  pitch snaps to quarter tones, range 0-3 semitones, first point pinned to the note's start). It always *replaces*
+  `note.bend` instead of editing the array, because undo snapshots (`store.clone`) copy notes shallowly and share it.
+  Overdrive / Distortion guitars get a cabinet (85 Hz high-pass, 900 Hz bump, 5 kHz low-pass) in `guitarFx`.
+- **Tab view** (dock tab *Tab* on guitar / bass / synth tracks; `TabView.tsx` + `tab.ts` + `fretting.ts`): the track drawn as a
+  Guitar Pro style score (staff + tab, or tab only) by alphaTab, fed with alphaTex that `buildTabText` generates from the notes, so it
+  follows edits. Notes carry `str` / `fret` (1 = highest string, fret counted from the capo as in a printed tab) when they came from
+  a Guitar Pro file; `positionsFor` uses them only while they still match the track's `tuning` (open-string MIDI, highest first) +
+  `capo` and otherwise picks the nearest comfortable fret chord by chord, so changing the tuning in the tab bar re-fingers the
+  tab instead of corrupting it. Rhythm is transcribed: simultaneous notes = one beat lasting to the next group (rest when shorter),
+  lengths that are not one note value become tied pieces (`splitLength`, triplets and dots included), onsets snap to 10 ticks.
+  **Dead notes** (`Note.dead`, `x` in the tab) and **grace notes** (`Note.grace`: `"before"` = acciaccatura, steals from the previous
+  note; `"on"` = appoggiatura, steals from the next) are kept by the GP import (alphaTab already moves grace beats' playbackStart, so
+  they are ordinary short notes in the roll) and written as `x.s` / `{gr}` / `{gr ob}` beats that take no room in the bar. Dead notes
+  sound through `Voice.dead`: sampled guitar / bass = a dull muted pluck + band-passed noise scratch (`PitchVoice.dead` in
+  `sampler.ts`), synths = a short noise tick, anything else a 30 ms quiet blip. Everything else plays exactly as before. Saved in
+  the XML as `<string>/<fret>`, `<notehead>x</notehead>` + `fg-dead`, `fg-grace:before|on`; tuning / capo ride in the sidecar.
+  Tuning and string count come from the tab itself (`Track.tuning` = the GP staff's strings, any count, e.g. 7-string; the tab bar's dropdown
+  only overrides it). The tab is one horizontal line whose scroll follows the piano roll (`store.view`, mapped tick -> x through the beats'
+  positions); wheel / drag on the tab drives the roll back through `store.view.scrollTo`.
+  alphaTab leaves the tuning / capo header out of its horizontal layout, so `TabView` pins the open-string names (and capo) beside the tab
+  itself (`placeNames`, from the tab staff's bounds). A stored position counts as valid when it matches the pitch modulo 12 (notes folded
+  into the roll's range, e.g. a 5-string bass's low B, keep their string / fret). Checked end to end on real 6/7/8-string, Eb and drop-D files.
+  The playhead is found through alphaTab's `boundsLookup` using `TabText.beats` (our own bar / beat index -> tick table, never
+  alphaTab's tick clock); a click on a beat seeks. alphaTab runs without workers or player; its Bravura font is copied to
+  `public/alphatab/font` by `scripts/copy-alphatab.mjs` (before `dev` / `build`, git-ignored). Limits: the tab shares the project's one
+  tempo / meter (a tab with changing time signatures draws on the first one, as the roll does); drums have no tab; harmonics and
+  other GP effects we don't import aren't drawn. Checked headless against a Gp7Exporter-made file (tuning, capo, bend, dead, grace,
+  triplets) and the exact positions round-trip.
+- **Vertical zoom** (toolbar: shorter rows / **Fit** / taller rows, key **Z**, Alt+wheel): row height is closure state in `RollCanvas.tsx` (5-48 px;
+  drums / audio rows are fixed), reached from the toolbar through `store.view.rows` (registered by `store.setRowControls`). Fit sizes the
+  rows so the pitch range of the selected notes (else all notes; an empty track shows C3-C5) fills the roll.
 - **Hide a track on the roll** (eye icon, key H, Alt-click = show only this track): `Track.hidden` drops it from the
   roll, its ghost notes and waveform, and blocks editing it; the sound is untouched. Persisted in the sidecar.
 - **Icons**: one set (`icons.ts`, SVG path data) drawn by `Icon.tsx` in the UI and by `drawIcon` (Path2D) on the
@@ -164,9 +365,13 @@ Features beyond the basic roll:
   browser fullscreen, covers everything, plays once (loop is switched off and restored on exit), and its controls
   fade out while playing, and its light is deliberately gentle: the glow energy is low-passed (slow attack, slower release),
   glow/halo alphas are small and the base is lifted, so brightness never flickers faster than ~1/s (measured: whole-frame
-  swing < 0.01, 0 flashes/s). Keep it that way when tweaking visuals; the exit button (top-right, or Esc) comes back on mouse move. It is **portalled to
+  swing < 0.01, 0 flashes/s). **Mood + grading**: `mood` (weighted note onsets per second from half a bar back to a bar ahead, log-scaled) and `bright` (mean pitch) are smoothed over seconds and drive a hue ramp (calm blue -> violet -> magenta -> hot orange-red), saturation / lightness, a horizon glow, a soft-light wash, a vignette that opens up when busy, and the particle budget: sparks (more and faster when dense), trails off sounding notes, ambient dust motes and big soft bokeh in the grade colour (sine fade-in/out so nothing pops); a small word (Calm / Flowing / Driving / Intense) shows under the title. Everything that changes colour or brightness is low-passed, so the flicker rule below still holds.
+Keep it that way when tweaking visuals; the exit button (top-right, or Esc) comes back on mouse move. It is **portalled to
   `document.body`**: rendered inside `.cp` it inherited the Composer's compact button styles and broke. Hidden
   tracks stay hidden and muted ones dim. Editing keys are inert while it is up (see `showRef` in `Composer.tsx`).
+- **Copy / paste**: in the roll Ctrl+C / X / V work on notes (`actions.ts`; the clipboard drops `Note.item` so the landing item owns the notes). With the arrangement as the last thing clicked (`store.arrFocus`) or clips selected they work on audio clips and MIDI items with their notes (`store.copyArrangement` / `pasteArrangement`, `arrClipboard`; paste goes to the playhead on the active track, one undo step). `fitItems` re-resolves a note's owner when it ends up outside its item, and only extends the item being edited when the note starts less than a bar past its end (otherwise a new item).
+- **Loop region** (`store.loopRange`, set by Shift+drag on the arrangement ruler, Shift+click clears; not saved in the project): while Loop is on, `Engine.bounds()` makes the transport cycle through it (`play` starts inside it, `pump` wraps to its start, `tick` wraps by its length); drawn as an amber band on the ruler / lanes (grey when Loop is off).
+- **Bounce to WAV** (Export > Audio mix, `Engine.bounce` + `bounceWav` in `session.ts`): plays the project once from the start in real time (loop off, 2.5 s tail so reverb / delay aren't cut) and captures the limiter's output with a tiny AudioWorklet (`fg-rec`, from a Blob URL; Tone's wrapped context has no ScriptProcessor), then writes a 16-bit stereo WAV. A global job (`kind: "bounce"`) shows progress / Cancel in the status bar. Not an offline render, so it takes as long as the song. Gotcha fixed: `Engine.tick()` used to wrap a slightly negative position (the 50 ms anchor lead after Play) to the END of the project, which threw the followed view there for a frame (the "flash on play"); it only wraps after a real loop wrap now (`wrapped`).
 - **MIDI export** (`midi.ts`): format-1 SMF, one conductor track + one per instrument, drums on channel 10.
 - **Touch**: the roll's one finger edits like the mouse but waits ~90 ms before starting, so a second finger can
   turn it into a pinch-zoom / two-finger pan instead of leaving a stray note (`pending` in `RollCanvas.tsx`). The Pan
@@ -215,7 +420,7 @@ Features beyond the basic roll:
   guesses tracks for files from other programs. `session.ts` holds import/open/save/autosave; the project autosaves
   to IndexedDB (notes included) and is restored on load.
 - **Velocity strip** (`VelocityLane.tsx`) shares the roll's horizontal view through `store.view` and repaints when the
-  roll does (`store.drawn`). It appears under instrument tracks; audio tracks show the EQ there instead.
+  roll does (`store.drawn`). It appears under instrument tracks; the EQ is its own dock tab on every track.
 
 Implementation notes:
 
@@ -231,13 +436,19 @@ Implementation notes:
   `store.begin()/end()` (snapshot diff) or `store.edit(fn)`; mixer/preset/EQ changes are not undoable. Child
   components receive `store` as a prop, and the React-compiler lint forbids assigning to its fields there, so
   mutations that children need go through `Store` methods (`setYoutube`, `setEqSolo`, `removeTrack`, ...).
-- `engine.ts` — Tone channel strip + voice per track (audio tracks get an EQ filter chain + analyser instead) and a
+- `engine.ts` — Tone channel strip per track (voice only when the track has an instrument; every strip has the EQ filter chain + analyser) and a
   look-ahead scheduler on `setInterval` (works in background tabs). It reads `store.project` live every pump, so
   edits during playback just work. Songs are (re)started with `startSongs` whenever playback is anchored.
   `instruments.ts` — presets.
 - `RollCanvas.tsx` follows the Looper's architecture: closure state in one `useEffect`, a rAF loop that repaints a
   viewport-sized canvas only when dirty, native scroller + empty spacer for scrolling, CSS-transform playhead. Don't
   put per-frame values in React state. `actions.ts` holds the editing commands the keyboard handler calls.
+- **Canvas flicker gotcha** (fixed in every canvas: roll, arrangement, velocity, bend, EQ, Show-off): assigning `cv.width` /
+  `cv.height` clears the canvas, and a `ResizeObserver` callback runs after this frame's rAF but *before paint*, so a
+  `resize()` that only marks the canvas dirty paints one blank frame (strobing while the editor splitter drags, flashes when
+  panels open). `resize()` must return early when the size is unchanged and otherwise redraw synchronously. Second cause: any
+  function prop in a canvas component's effect deps must be stable (`useCallback`); an inline `onOpen` arrow re-ran
+  `Arrange`'s whole effect on every Composer render (canvas cleared, lane height / scroll reset, drags dropped).
 - Browsers need a gesture before audio starts: pointer handlers and `play()` call `engine.unlock()`.
 - Layout gotcha: `<input type="range">` has a wide intrinsic size; inside a grid it must sit in a `minmax(0, 1fr)`
   column or it stretches the whole sidebar row (this pushed the M/S/eye buttons off-screen once).

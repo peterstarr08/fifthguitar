@@ -93,7 +93,6 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
             const t0 = mb.start + beat.playbackStart;
             const end = half(t0 + beat.playbackDuration);
             for (const n of beat.notes) {
-              if (n.isDead) continue;
               if (n.isTieDestination && n.tieOrigin && recOf.has(n.tieOrigin)) {
                 const rec = recOf.get(n.tieOrigin)!;
                 rec.dur = Math.max(rec.dur, end - rec.tick);
@@ -101,6 +100,7 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
                 continue;
               }
               let pitch: number;
+              let folds = 0;
               if (staff.isPercussion) {
                 const art = arts[n.percussionArticulation];
                 pitch = toDrumRow(art ? art.outputMidiNumber : n.percussionArticulation);
@@ -109,10 +109,12 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
                 if (!(pitch >= 0 && pitch <= 127)) continue;
                 while (pitch < PITCH_MIN) {
                   pitch += 12;
+                  folds++;
                   folded++;
                 }
                 while (pitch > PITCH_MAX) {
                   pitch -= 12;
+                  folds++;
                   folded++;
                 }
               }
@@ -123,8 +125,27 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
                 pitch,
                 vel: Math.max(1, Math.min(127, 15 + (n.dynamics ?? 5) * 16)),
               };
+              if (!staff.isPercussion) {
+                // the exact tab position (alphaTab numbers strings from the lowest, a tab from the highest)
+                if (!folds && staff.tuning?.length && n.string >= 1 && n.string <= staff.tuning.length) {
+                  note.str = staff.tuning.length - n.string + 1;
+                  note.fret = n.fret;
+                }
+                if (n.isDead) note.dead = true;
+                if (beat.graceType === 1) note.grace = "on";
+                else if (beat.graceType === 2) note.grace = "before";
+              }
               // slide into the next note on the string = our glide flag
               if (!staff.isPercussion && (n.slideOutType === 1 || n.slideOutType === 2)) note.glide = true;
+              if (!staff.isPercussion) {
+                // bend points: offset 0..60 along the note, value in half-semitones
+                const pts = n.bendPoints;
+                if (pts && pts.length > 1 && pts.some((b) => b.value)) {
+                  note.bend = pts.map((b) => ({ t: Math.round((b.offset / 60) * 100) / 100, semis: b.value / 2 }));
+                }
+                if (n.vibrato || beat.vibrato) note.vib = true;
+                if (n.isPalmMute) note.pm = true;
+              }
               notes.push(note);
               recOf.set(n, note);
             }
@@ -147,6 +168,8 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
         mute: false,
         solo: false,
         notes,
+        // the tab's own tuning (any string count) and capo, whatever instrument the track became
+        ...(!staff.isPercussion && tuning ? { tuning: [...tuning], capo: staff.capo > 0 ? staff.capo : undefined } : {}),
       });
     });
   });

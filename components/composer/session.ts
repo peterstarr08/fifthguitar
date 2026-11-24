@@ -1,57 +1,38 @@
 import { audioData, decode, sha1 } from "./audio";
-import { flatEq } from "./eq";
 import { GP_RE, parseGuitarPro } from "./gp";
 import { exportMidi } from "./midi";
 import { splitIntoStems } from "./stems";
 import { STEM_NAMES } from "./stemsDsp";
 import { exportMusicXml, fromSidecar, importMusicXml, readScoreFile, toSidecar } from "./musicxml";
-import { COLORS, PPQ, barTicks, defaultProject, newId, totalTicks, type Track } from "./model";
+import { barTicks, defaultProject, newId, totalTicks, type Source, type Track } from "./model";
 import { getAudio, getKv, putAudio, putKv } from "./persist";
 import type { Store } from "./store";
 
 const SESSION_KEY = "session";
 const stem = (name: string) => name.replace(/\.[^.]+$/, "");
 
-/** Decode a song file and add it as an audio track aligned to bar 1. */
-export async function addAudioTrack(store: Store, file: File) {
+/** Decode an audio file and put it on `track` at `tick` (a new track when `track` is null, aligned to bar 1). */
+export async function addAudioTrack(store: Store, file: File, track: Track | null = null, tick = 0) {
   const bytes = await file.arrayBuffer();
   const key = await sha1(bytes);
   const [data] = await Promise.all([decode(bytes.slice(0)), putAudio(key, file).catch(() => undefined)]);
-  const p = store.project;
-  const track: Track = {
-    id: newId(),
-    name: stem(file.name),
-    kind: "audio",
-    preset: "",
-    color: COLORS[p.tracks.length % COLORS.length],
-    vol: -4,
-    pan: 0,
-    mute: false,
-    solo: false,
-    notes: [],
-    audio: { key, file: file.name, start: 0, bpm: p.tempo },
-    eq: flatEq(),
-  };
-  audioData.set(track.id, data);
-  p.tracks.push(track);
-  // make the timeline long enough to hold the whole song
-  const songTicks = (data.buffer.duration * p.tempo * PPQ) / 60;
-  p.bars = Math.max(p.bars, Math.min(256, Math.ceil(songTicks / barTicks(p))));
-  store.activeTrack = track.id;
-  store.selection.clear();
-  store.emit("project");
+  const existing = store.project.sources?.[key];
+  const source: Source = existing ?? { key, file: file.name, start: 0, bpm: store.project.tempo };
+  store.addAudioClip(source, data, track, tick, stem(file.name));
 }
 
 const STEM_COLOR = { drums: "#ff9470", bass: "#f2c14e", other: "#8ab4ff", vocals: "#ff7fa8" } as const;
 const STEM_LABEL = { drums: "Drums", bass: "Bass", other: "Other", vocals: "Vocals" } as const;
 
 /**
- * Turn the four WAV files a stem split produced into tracks, inserted right below the song they came from and
- * aligned exactly like it (same offset and BPM). The original is muted (not removed) so the stems replace it in the mix.
+ * Turn the four WAV files a stem split produced into tracks, inserted right below the track the song was on and
+ * laid out exactly like it (same clips, offsets and BPM). The original track is muted (not removed) so the stems replace it in the mix.
  */
-export async function addStems(store: Store, sourceId: number, wavs: ArrayBuffer[]): Promise<boolean> {
-  const src = store.project.tracks.find((t) => t.id === sourceId);
-  if (!src?.audio) return false;
+export async function addStems(store: Store, trackId: number, srcKey: string, wavs: ArrayBuffer[]): Promise<boolean> {
+  const p = store.project;
+  const srcTrack = p.tracks.find((t) => t.id === trackId);
+  const srcSource = p.sources?.[srcKey];
+  if (!srcTrack || !srcSource) return false;
   const made: Track[] = [];
   for (let i = 0; i < STEM_NAMES.length; i++) {
     const stemName = STEM_NAMES[i];
@@ -59,10 +40,12 @@ export async function addStems(store: Store, sourceId: number, wavs: ArrayBuffer
     const key = await sha1(bytes);
     await putAudio(key, new Blob([bytes], { type: "audio/wav" })).catch(() => undefined);
     const data = await decode(bytes.slice(0));
-    const t: Track = {
+    p.sources = { ...p.sources, [key]: { key, file: `${stem(srcSource.file)}-${stemName}.wav`, start: srcSource.start, bpm: srcSource.bpm, stem: stemName, of: srcKey } };
+    audioData.set(key, data);
+    made.push({
       id: newId(),
-      name: `${src.name} · ${STEM_LABEL[stemName]}`,
-      kind: "audio",
+      name: `${srcTrack.name} · ${STEM_LABEL[stemName]}`,
+      kind: "none",
       preset: "",
       color: STEM_COLOR[stemName],
       vol: -4,
@@ -70,18 +53,14 @@ export async function addStems(store: Store, sourceId: number, wavs: ArrayBuffer
       mute: false,
       solo: false,
       notes: [],
-      audio: { key, file: `${stem(src.audio.file)}-${stemName}.wav`, start: src.audio.start, bpm: src.audio.bpm, stem: stemName, of: src.audio.key },
-      eq: flatEq(),
-    };
-    audioData.set(t.id, data);
-    made.push(t);
+      clips: (srcTrack.clips ?? []).filter((c) => c.src === srcKey).map((c) => ({ ...c, id: newId(), src: key })),
+    });
   }
-  const p = store.project;
-  const at = p.tracks.findIndex((t) => t.id === sourceId);
+  const at = p.tracks.findIndex((t) => t.id === trackId);
   p.tracks.splice(at < 0 ? p.tracks.length : at + 1, 0, ...made);
   if (at >= 0) p.tracks[at].mute = true;
   // only follow the new tracks if you're still looking at the song; if you've moved on, leave your selection alone
-  if (store.activeTrack === sourceId) {
+  if (store.activeTrack === trackId) {
     store.activeTrack = made[0].id;
     store.selection.clear();
   }
@@ -93,18 +72,18 @@ export async function addStems(store: Store, sourceId: number, wavs: ArrayBuffer
  * Start splitting a song into stems as a global background job: progress and Cancel live in the status bar and
  * survive switching tracks / tabs. Only one job runs at a time.
  */
-export function startStemSplit(store: Store, trackId: number) {
+export function startStemSplit(store: Store, trackId: number, srcKey: string) {
   if (store.job) return void store.toast("Another task is already running.");
   const src = store.project.tracks.find((t) => t.id === trackId);
-  const data = audioData.get(trackId);
-  if (!src?.audio || !data) return;
+  const data = audioData.get(srcKey);
+  if (!src || !data) return;
   const job = splitIntoStems(data.buffer, (p) => store.updateJob({ text: p.text, pct: p.pct, etaSec: p.etaSec }));
   store.setJob({ kind: "stems", trackId, title: `Splitting "${src.name}" into stems`, text: "Starting…", cancel: () => job.cancel() });
   void (async () => {
     try {
       const { wavs, backend } = await job.promise;
       store.updateJob({ text: "Building the stem tracks…", pct: undefined, etaSec: undefined });
-      const ok = await addStems(store, trackId, wavs);
+      const ok = await addStems(store, trackId, srcKey, wavs);
       store.toast(ok ? `Added 4 stem tracks for "${src.name}" (${backend === "webgpu" ? "on the GPU" : "on the CPU"})` : `"${src.name}" was removed while splitting, so the stems were discarded`, ok ? 8000 : 10000);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -115,27 +94,31 @@ export function startStemSplit(store: Store, trackId: number) {
   })();
 }
 
-/** Attach a file to an audio track whose data is missing (e.g. a project opened on another machine). */
-export async function relinkAudio(store: Store, track: Track, file: File) {
-  if (!track.audio) return;
+/** Attach a file to an imported source whose data is missing (e.g. a project opened on another machine). */
+export async function relinkAudio(store: Store, source: Source, file: File) {
   const bytes = await file.arrayBuffer();
   const key = await sha1(bytes);
   const data = await decode(bytes.slice(0));
   await putAudio(key, file).catch(() => undefined);
-  if (key !== track.audio.key) store.toast("That file differs from the original; alignment may be off.");
-  track.audio.key = key;
-  track.audio.file = file.name;
-  audioData.set(track.id, data);
-  store.emit("project");
+  if (key !== source.key) {
+    store.toast("That file differs from the original; alignment may be off.");
+    const p = store.project;
+    const next: Source = { ...source, key, file: file.name };
+    const sources = { ...p.sources };
+    delete sources[source.key];
+    p.sources = { ...sources, [key]: next };
+    for (const t of p.tracks) for (const c of t.clips ?? []) if (c.src === source.key) c.src = key;
+  } else source.file = file.name;
+  store.attachAudio(key, data);
 }
 
-/** Load decoded audio for every audio track that doesn't have it yet, from IndexedDB. */
+/** Load decoded audio for every imported file that doesn't have it yet, from IndexedDB. */
 export async function restoreAudio(store: Store) {
-  for (const t of store.project.tracks) {
-    if (t.kind !== "audio" || !t.audio || audioData.has(t.id)) continue;
+  for (const src of Object.values(store.project.sources ?? {})) {
+    if (audioData.has(src.key)) continue;
     try {
-      const blob = await getAudio(t.audio.key);
-      if (blob) audioData.set(t.id, await decode(await blob.arrayBuffer()));
+      const blob = await getAudio(src.key);
+      if (blob) store.attachAudio(src.key, await decode(await blob.arrayBuffer()));
     } catch {
       /* leave it unlinked; the track strip offers Relink */
     }
@@ -143,13 +126,17 @@ export async function restoreAudio(store: Store) {
   store.emit("project");
 }
 
-export const missingAudio = (store: Store) => store.project.tracks.filter((t) => t.kind === "audio" && !audioData.has(t.id));
+/** Imported files some clip uses whose audio isn't loaded. */
+export const missingAudio = (store: Store): Source[] => {
+  const used = new Set(store.project.tracks.flatMap((t) => (t.clips ?? []).map((c) => c.src)));
+  return Object.values(store.project.sources ?? {}).filter((s) => used.has(s.key) && !audioData.has(s.key));
+};
 
 export async function restoreSession(store: Store): Promise<boolean> {
   try {
     const json = await getKv(SESSION_KEY);
     const p = json ? fromSidecar(json) : null;
-    if (!p || !p.tracks.length) return false;
+    if (!p) return false;
     for (const t of p.tracks) t.notes ??= [];
     store.load(p, false); // restored autosave: not yet saved to a file
     await restoreAudio(store);
@@ -162,11 +149,17 @@ export async function restoreSession(store: Store): Promise<boolean> {
 /** Save the whole project (notes included) to IndexedDB shortly after the last change. */
 export function startAutosave(store: Store) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const off = store.onChange((kind) => {
-    if (kind === "job") return; // progress ticks aren't edits
+  const arm = () => {
     clearTimeout(timer);
     timer = setTimeout(() => void putKv(SESSION_KEY, toSidecar(store.project, true)).catch(() => undefined), 1500);
+  };
+  const off = store.onChange((kind) => {
+    if (kind === "job") return; // progress ticks aren't edits
+    arm();
   });
+  // autosave only starts once the previous session has been restored; anything edited before that moment
+  // (a click right after load) would otherwise wait for the next edit to be saved
+  if (store.isDirty()) arm();
   return () => {
     off();
     clearTimeout(timer);
@@ -182,6 +175,56 @@ export function downloadScore(store: Store) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   store.markSaved();
   store.toast("Saved " + a.download);
+}
+
+/** 16-bit stereo WAV from two float channels. */
+function wavBytes(left: Float32Array, right: Float32Array, rate: number): Uint8Array<ArrayBuffer> {
+  const n = left.length;
+  const buf = new ArrayBuffer(44 + n * 4);
+  const v = new DataView(buf);
+  const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF");
+  v.setUint32(4, 36 + n * 4, true);
+  str(8, "WAVE");
+  str(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 2, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 4, true);
+  v.setUint16(32, 4, true);
+  v.setUint16(34, 16, true);
+  str(36, "data");
+  v.setUint32(40, n * 4, true);
+  const q = (x: number) => Math.round(Math.max(-1, Math.min(1, x)) * 32767);
+  for (let i = 0; i < n; i++) {
+    v.setInt16(44 + i * 4, q(left[i]), true);
+    v.setInt16(46 + i * 4, q(right[i]), true);
+  }
+  return new Uint8Array(buf);
+}
+
+/** Bounce the project to a WAV file: plays it once in real time through the master and saves what came out. */
+export function bounceWav(store: Store, eng: { bounce: (p: (pct: number) => void, c: () => boolean) => Promise<{ left: Float32Array; right: Float32Array; sampleRate: number } | null> }) {
+  if (store.job) return void store.toast("Another task is already running.");
+  let cancel = false;
+  store.setJob({ kind: "bounce", trackId: store.activeTrack, title: "Bouncing to WAV", text: "Recording the mix in real time…", pct: 0, cancel: () => (cancel = true) });
+  void (async () => {
+    try {
+      const out = await eng.bounce((pct) => store.updateJob({ pct }), () => cancel);
+      if (!out) return void store.toast("Bounce cancelled");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([wavBytes(out.left, out.right, out.sampleRate)], { type: "audio/wav" }));
+      a.download = `${store.project.name.replace(/[\\/:*?"<>|]+/g, "_") || "composition"}.wav`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      store.toast("Bounced " + a.download, 5000);
+    } catch (e) {
+      store.toast(`Bounce failed: ${e instanceof Error ? e.message : String(e)}`, 12000);
+    } finally {
+      store.setJob(null);
+    }
+  })();
 }
 
 export function downloadMidi(store: Store) {

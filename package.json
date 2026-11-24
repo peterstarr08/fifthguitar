@@ -8,8 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "copy-ort": "node scripts/copy-ort.mjs",
-    "predev": "node scripts/copy-ort.mjs",
-    "prebuild": "node scripts/copy-ort.mjs"
+    "copy-alphatab": "node scripts/copy-alphatab.mjs",
+    "predev": "node scripts/copy-ort.mjs && node scripts/copy-alphatab.mjs",
+    "prebuild": "node scripts/copy-ort.mjs && node scripts/copy-alphatab.mjs"
   },
   "dependencies": {
     "@coderline/alphatab": "^1.8.4",

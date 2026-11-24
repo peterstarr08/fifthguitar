@@ -1,5 +1,5 @@
 import { GM_PROGRAM } from "./musicxml";
-import { PPQ, type Project, type Track } from "./model";
+import { PPQ, playedNotes, type Project, type Track } from "./model";
 
 /*
  * Standard MIDI File (format 1) export, so a sketch can move into a DAW. One conductor track (tempo,
@@ -47,7 +47,7 @@ function trackBytes(events: Ev[]): number[] {
 }
 
 export function exportMidi(p: Project): Uint8Array {
-  const parts = p.tracks.filter((t) => t.kind !== "audio");
+  const parts = p.tracks.filter((t) => t.kind !== "none" || t.notes.length);
   const metaName = (s: string): number[] => [0xff, 0x03, ...vlq(text(s).length), ...text(s)];
 
   const conductor: Ev[] = [
@@ -62,7 +62,7 @@ export function exportMidi(p: Project): Uint8Array {
     const channel = t.kind === "drums" ? 9 : MELODIC_CHANNELS[k++ % MELODIC_CHANNELS.length];
     const ev: Ev[] = [{ tick: 0, order: 0, bytes: metaName(t.name) }];
     if (t.kind !== "drums") ev.push({ tick: 0, order: 1, bytes: [0xc0 | channel, programOf(t)] });
-    for (const n of t.notes) {
+    for (const n of playedNotes(t)) {
       const pitch = Math.max(0, Math.min(127, n.pitch));
       const vel = Math.max(1, Math.min(127, n.vel));
       ev.push({ tick: n.tick, order: 3, bytes: [0x90 | channel, pitch, vel] });

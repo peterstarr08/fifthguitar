@@ -115,7 +115,7 @@ const ROOT_RANGE: Record<TrackKind, [number, number]> = {
   synth: [48, 59],
   bass: [28, 39],
   drums: [48, 59],
-  audio: [48, 59],
+  none: [48, 59],
 };
 
 /** Chord tones as MIDI pitches, ascending, after octave shift and inversion. */

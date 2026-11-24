@@ -55,15 +55,22 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
     let H = 0;
     let drag = -1;
 
+    // cv.width / height clear the canvas and ResizeObserver runs just before paint: repaint now, not next rAF (blank frame)
     const resize = () => {
-      W = el.clientWidth;
-      H = el.clientHeight;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      cv.width = Math.round(W * dpr);
-      cv.height = Math.round(H * dpr);
+      const bw = Math.round(w * dpr);
+      const bh = Math.round(h * dpr);
+      if (w === W && h === H && bw === cv.width && bh === cv.height) return;
+      W = w;
+      H = h;
+      cv.width = bw;
+      cv.height = bh;
       cv.style.width = `${W}px`;
       cv.style.height = `${H}px`;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
     };
     const pw = () => W - PAD.l - PAD.r;
     const ph = () => H - PAD.t - PAD.b;

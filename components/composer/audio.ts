@@ -1,13 +1,13 @@
 import * as Tone from "tone";
 
-/** Decoded songs + waveform peaks, keyed by track id (not part of the serialisable project). */
+/** Decoded files + waveform peaks, keyed by source key (not part of the serialisable project). */
 export interface AudioData {
   buffer: AudioBuffer;
   peaks: Float32Array; // [min, max] pairs, one per PEAK_CHUNK samples (mono mix)
 }
 
 export const PEAK_CHUNK = 256;
-export const audioData = new Map<number, AudioData>();
+export const audioData = new Map<string, AudioData>(); // keyed by source key (Project.sources), shared by every clip of that file
 
 export async function sha1(data: ArrayBuffer): Promise<string> {
   const h = await crypto.subtle.digest("SHA-1", data);

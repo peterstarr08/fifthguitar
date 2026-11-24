@@ -19,6 +19,9 @@ export const ICONS: Record<string, IconDef> = {
   undo: { d: ["M3 7v6h6", "M21 17a9 9 0 0 0-15-6.7L3 13"] },
   redo: { d: ["M21 7v6h-6", "M3 17a9 9 0 0 1 15-6.7L21 13"] },
 
+  // mixer: three faders
+  mixer: { d: ["M6 4v16", "M12 4v16", "M18 4v16", "M4 14h4", "M10 8h4", "M16 16h4"] },
+
   // editing tools
   draw: { d: ["M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z", "M15 5l4 4"] },
   select: { d: ["M3 3l7.07 17 2.51-7.39L20 10.1z", "M13 13l6 6"] },
@@ -51,10 +54,16 @@ export const ICONS: Record<string, IconDef> = {
   save: { d: ["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"] },
   new: { d: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6", "M12 18v-6M9 15h6"] },
   help: { d: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3", "M12 17h.01"] },
+  link: { d: ["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"] },
   plus: { d: ["M12 5v14M5 12h14"] },
   close: { d: ["M18 6L6 18M6 6l12 12"] },
+  grip: { d: ["M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"] },
   chevDown: { d: ["M6 9l6 6 6-6"] },
   chevUp: { d: ["M6 15l6-6 6 6"] },
+  // vertical (pitch-row) zoom of the roll
+  rowsTaller: { d: ["M12 3v18", "M8 7l4-4 4 4", "M8 17l4 4 4-4"] },
+  rowsShorter: { d: ["M12 3v6", "M12 21v-6", "M8 6l4 4 4-4", "M8 18l4-4 4 4"] },
+  rowsFit: { d: ["M4 4h16", "M4 20h16", "M12 8v8", "M9 10l3-3 3 3", "M9 14l3 3 3-3"] },
 
   // track kinds
   guitar: { d: ["M8 12a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M11 13l8.5-8.5", "M18 3l3 3", "M8 16h.01"] },
@@ -86,6 +95,9 @@ export const DRUM_ICON: Record<number, string> = {
   46: "openhat",
   49: "crash",
 };
+
+/** Icon for each drum sound (what a pad plays). */
+export const SOUND_ICON: Record<string, string> = { kick: "kick", snare: "snare", clap: "clap", rim: "rim", hat: "hat", ohat: "openhat", crash: "crash", tom: "tom" };
 
 const cache = new Map<string, Path2D[]>();
 

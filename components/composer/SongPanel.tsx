@@ -3,7 +3,7 @@
 import { useState, type RefObject } from "react";
 import { audioData } from "./audio";
 import type { Engine } from "./engine";
-import { PPQ } from "./model";
+import { FADE_SHAPES, PPQ, type FadeShape } from "./model";
 import type { Store } from "./store";
 import NumField from "./NumField";
 import { startStemSplit } from "./session";
@@ -35,14 +35,17 @@ export default function SongPanel({ store, engineRef }: { store: Store; engineRe
   const [error, setError] = useState("");
   const [stemErr, setStemErr] = useState("");
   const t = store.track;
-  const a = t.audio;
-  const data = audioData.get(t.id);
+  // the song being edited: the file of the selected clip, else of the track's first clip
+  const clipsHere = t.clips ?? [];
+  const focus = clipsHere.find((c) => store.clipSel.has(c.id)) ?? clipsHere[0];
+  const a = focus ? store.project.sources?.[focus.src] : undefined;
+  const data = focus ? audioData.get(focus.src) : undefined;
   const result = det && det.trackId === t.id ? det : null;
   if (!a) return null;
 
   const refresh = () => engineRef.current?.refresh();
 
-  const hasStems = store.project.tracks.some((x) => x.audio?.of === a.key);
+  const hasStems = Object.values(store.project.sources ?? {}).some((x) => x.of === a.key);
   const job = store.job;
   const running = job?.kind === "stems" && job.trackId === t.id;
   const split = () => {
@@ -51,14 +54,14 @@ export default function SongPanel({ store, engineRef }: { store: Store; engineRe
     if (min > 15) return setStemErr("That song is over 15 minutes. Use a shorter file for stem splitting.");
     if (min > 7 && !window.confirm(`This song is ${min.toFixed(1)} minutes. Splitting uses a lot of memory and time (roughly ${Math.round(min * 0.1 * 10) / 10} GB, longer on a CPU). Continue?`)) return;
     setStemErr("");
-    startStemSplit(store, t.id);
+    startStemSplit(store, t.id, a.key);
   };
   const setBpm = (bpm: number) => {
-    store.setSong(t.id, { bpm: clamp(Math.round(bpm * 100) / 100, 30, 300) });
+    store.setSource(a.key, { bpm: clamp(Math.round(bpm * 100) / 100, 30, 300) });
     refresh();
   };
   const nudge = (beats: number) => {
-    store.setSong(t.id, { start: a.start + (beats * 60) / a.bpm });
+    store.setSource(a.key, { start: a.start + (beats * 60) / a.bpm });
     refresh();
   };
 
@@ -81,7 +84,7 @@ export default function SongPanel({ store, engineRef }: { store: Store; engineRe
     if (!result || pick === null) return;
     const primary = result.drifting ? result.alignment.bpm : result.estimate.bpm;
     const al = pick === primary ? result.alignment : alignBeats(result.analysis, pick, store.project.beatsPerBar);
-    store.setSong(t.id, { bpm: al.bpm, start: al.downbeat });
+    store.setSource(a.key, { bpm: al.bpm, start: al.downbeat });
     if (matchProject) store.setTempo(al.bpm);
     refresh();
     engineRef.current?.seek(0);
@@ -117,6 +120,44 @@ export default function SongPanel({ store, engineRef }: { store: Store; engineRe
           {!data && <span className="cp-hint">Relink the audio file first.</span>}
           {error && <span className="cp-hint bad">{error}</span>}
         </div>
+      </section>
+
+      <section>
+        <h4>Clips</h4>
+        {(() => {
+          const sel = clipsHere.filter((c) => store.clipSel.has(c.id));
+          const c0 = sel[0];
+          const ids = new Set(sel.map((c) => c.id));
+          return (
+            <>
+              <div className="cp-row">
+                <button disabled={!data} onClick={() => store.splitAt(engineRef.current?.tick() ?? 0)} title="Split at the playhead (S)">Split</button>
+                <button disabled={!sel.length} onClick={() => store.duplicateClips(ids)} title="Duplicate after itself (Ctrl+D)">Duplicate</button>
+                <button disabled={!sel.length} onClick={() => store.deleteClips(ids)} title="Delete (Delete)">Delete</button>
+              </div>
+              {c0 ? (
+                <div className="cp-row">
+                  <label className="cp-field"><span>Gain dB</span>
+                    <NumField label="Clip gain dB" className="w72" value={Math.round(20 * Math.log10(c0.gain) * 10) / 10} min={-40} max={12} step={0.5} onCommit={(v) => store.patchClips(ids, { gain: Math.pow(10, v / 20) })} />
+                  </label>
+                  <label className="cp-field"><span>Fade in s</span>
+                    <NumField label="Fade in seconds" className="w72" value={Math.round(c0.fadeIn * 100) / 100} min={0} max={30} step={0.05} onCommit={(v) => store.patchClips(ids, { fadeIn: v })} />
+                  </label>
+                  <label className="cp-field"><span>Fade out s</span>
+                    <NumField label="Fade out seconds" className="w72" value={Math.round(c0.fadeOut * 100) / 100} min={0} max={30} step={0.05} onCommit={(v) => store.patchClips(ids, { fadeOut: v })} />
+                  </label>
+                  <label className="cp-field"><span>Curve</span>
+                    <select value={c0.shape ?? "lin"} aria-label="Fade curve" onChange={(e) => { store.patchClips(ids, { shape: e.target.value as FadeShape }); e.target.blur(); }}>
+                      {FADE_SHAPES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+              ) : (
+                <span className="cp-hint">Click a clip in the arrangement. Drag to move, drag an edge to trim, drag the white squares at its top corners for fades, S splits at the playhead, Alt-drag a clip slips the audio inside it (both halves of a split keep the whole file), Alt-drag on empty lane space moves every clip. Clips that overlap crossfade automatically.</span>
+              )}
+            </>
+          );
+        })()}
       </section>
 
       {result && (
@@ -190,7 +231,7 @@ export default function SongPanel({ store, engineRef }: { store: Store; engineRe
             title="Play the song, stop on a downbeat, then press this: that moment becomes bar 1"
             onClick={() => {
               const tick = engineRef.current?.tick() ?? 0;
-              store.setSong(t.id, { start: a.start + (tick * 60) / (a.bpm * PPQ) });
+              store.setSource(a.key, { start: a.start + (tick * 60) / (a.bpm * PPQ) });
               engineRef.current?.seek(0);
               refresh();
             }}

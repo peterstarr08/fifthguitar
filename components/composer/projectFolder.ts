@@ -51,19 +51,19 @@ async function collect(store: Store): Promise<{ files: Out[]; missing: string[];
   const missing: string[] = [];
   const done = new Map<string, string>(); // content key -> path already written
   const used = new Set<string>();
-  for (const t of p.tracks) {
-    if (t.kind !== "audio" || !t.audio) continue;
-    if (done.has(t.audio.key)) continue;
-    const blob = await getAudio(t.audio.key).catch(() => undefined);
+  for (const src of Object.values(p.sources ?? {})) {
+    if (!p.tracks.some((t) => t.clips?.some((c) => c.src === src.key))) continue; // only files something still uses
+    if (done.has(src.key)) continue;
+    const blob = await getAudio(src.key).catch(() => undefined);
     if (!blob) {
-      missing.push(t.audio.file);
+      missing.push(src.file);
       continue;
     }
-    const dir = t.audio.stem ? "stems" : "audio";
-    let name = safe(t.audio.file) || "audio";
-    for (let n = 2; used.has(`${dir}/${name}`); n++) name = `${stemOf(safe(t.audio.file))}-${n}${/\.[^.]+$/.exec(t.audio.file)?.[0] ?? ""}`;
+    const dir = src.stem ? "stems" : "audio";
+    let name = safe(src.file) || "audio";
+    for (let n = 2; used.has(`${dir}/${name}`); n++) name = `${stemOf(safe(src.file))}-${n}${/\.[^.]+$/.exec(src.file)?.[0] ?? ""}`;
     used.add(`${dir}/${name}`);
-    done.set(t.audio.key, `${dir}/${name}`);
+    done.set(src.key, `${dir}/${name}`);
     files.push({ path: `${dir}/${name}`, data: blob });
   }
   return { files, missing, base };
@@ -131,7 +131,7 @@ export async function saveProjectFolder(store: Store, pick = false) {
 
 /** Ctrl+S / Save: a project with audio (or one already tied to a folder) saves as a folder, otherwise a plain MusicXML file. */
 export async function saveProject(store: Store) {
-  const hasAudio = store.project.tracks.some((t) => t.kind === "audio");
+  const hasAudio = store.project.tracks.some((t) => t.clips?.length);
   if (!hasAudio && !store.projectDir) return downloadScore(store);
   return saveProjectFolder(store);
 }
@@ -154,24 +154,21 @@ async function loadFromFiles(store: Store, all: InFile[]) {
   store.load(project);
 
   // match audio files to the project's tracks by content hash
-  const wanted = new Map<string, number[]>();
-  for (const t of project.tracks) if (t.kind === "audio" && t.audio) wanted.set(t.audio.key, [...(wanted.get(t.audio.key) ?? []), t.id]);
+  const wanted = new Set(Object.keys(project.sources ?? {}));
   let relinked = 0;
   for (const f of all.filter((x) => AUDIO_RE.test(x.path))) {
     if (!wanted.size) break;
     const bytes = await f.read();
     const key = await sha1(bytes);
-    const ids = wanted.get(key);
-    if (!ids) continue;
+    if (!wanted.has(key)) continue;
     await putAudio(key, new Blob([bytes])).catch(() => undefined);
-    const data = await decode(bytes.slice(0));
-    for (const id of ids) audioData.set(id, data);
+    store.attachAudio(key, await decode(bytes.slice(0)));
     wanted.delete(key);
     relinked++;
   }
   await restoreAudio(store); // anything not in the folder may still be in this browser's own store
-  const lost = project.tracks.filter((t) => t.kind === "audio" && !audioData.has(t.id)).length;
-  store.toast(`Opened "${project.name}"${relinked ? `: ${relinked} audio file${relinked > 1 ? "s" : ""} restored` : ""}${lost ? `; ${lost} track${lost > 1 ? "s need" : " needs"} relinking` : ""}`);
+  const lost = Object.keys(project.sources ?? {}).filter((k) => !audioData.has(k)).length;
+  store.toast(`Opened "${project.name}"${relinked ? `: ${relinked} audio file${relinked > 1 ? "s" : ""} restored` : ""}${lost ? `; ${lost} audio file${lost > 1 ? "s need" : " needs"} relinking` : ""}`);
 }
 
 /** Open a project folder chosen with the browser's folder picker. Later saves go back into it. */

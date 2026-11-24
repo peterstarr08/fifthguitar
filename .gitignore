@@ -42,3 +42,6 @@ next-env.d.ts
 
 # onnxruntime-web wasm binaries, copied by scripts/copy-ort.mjs
 /public/ort/
+
+# Bravura font copied by scripts/copy-alphatab.mjs
+/public/alphatab/

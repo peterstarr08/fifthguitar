@@ -197,3 +197,12 @@
     display: none;
   }
 }
+
+.sc-mood {
+  display: block;
+  margin-top: 0.7em;
+  font-size: clamp(11px, 1vw, 15px);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  transition: color 2.5s ease;
+}
