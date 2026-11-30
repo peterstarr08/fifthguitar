@@ -1,5 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMetadata } from "@/lib/seo";
 import "./landing.css";
+
+export const metadata: Metadata = pageMetadata(
+  "/",
+  "Fifth Guitar: Free Online Practice Tools for Guitarists",
+  "Free browser tools for guitarists: loop and slow down YouTube videos, and write riffs in a piano roll with tab view. No sign-up.",
+);
 
 const tools = [
   {

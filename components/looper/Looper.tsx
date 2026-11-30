@@ -679,7 +679,7 @@ export default function Looper() {
 
       <div className="video">
         <div id="player" className="empty">
-          Paste a link above to load a video.
+          No video loaded
         </div>
       </div>
       <p id="msg"></p>
@@ -794,11 +794,6 @@ export default function Looper() {
           <button data-rate="1">1</button>
         </div>
       </div>
-
-      <p className="hint">
-        Drag the bar to select a loop, click it to drop a marker, scroll to zoom. Tap <kbd>?</kbd> above for the full
-        shortcut list.
-      </p>
 
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} title="Practice Looper shortcuts">
         <table>
@@ -916,8 +911,7 @@ export default function Looper() {
             </tr>
           </tbody>
         </table>
-        <p className="note">The beat/bar grid always reflects the BPM, time signature and offset set in the Grid row.</p>
-        <p className="note">If keys stop responding, click outside the video first — the embedded player can steal focus.</p>
+        <p className="note">Keys not working? Click outside the video.</p>
       </HelpModal>
     </div>
   );

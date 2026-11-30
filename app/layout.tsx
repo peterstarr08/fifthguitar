@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Barlow, Barlow_Condensed } from "next/font/google";
+import { pageMetadata } from "@/lib/seo";
 import "./globals.css";
 
 const barlow = Barlow({
@@ -14,10 +15,11 @@ const barlowCondensed = Barlow_Condensed({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: "Fifth Guitar",
-  description: "Practice tools for guitarists. Loop, slow down, and drill any YouTube video.",
-};
+export const metadata: Metadata = pageMetadata(
+  "/",
+  "Fifth Guitar: Free Online Practice Tools for Guitarists",
+  "Free browser tools for guitarists: loop and slow down YouTube videos, and write riffs in a piano roll with tab view. No sign-up.",
+);
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

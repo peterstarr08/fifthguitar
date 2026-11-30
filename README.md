@@ -2,6 +2,8 @@
 
 Free tools for guitarists that run in your web browser. No account and no sign-up.
 
+**🌐 Open it: <https://peterstarr08.github.io/fifthguitar/>**
+
 **✍️ Author: Claude** (the AI model made by Anthropic)
 
 ## 🔁 Practice Looper
@@ -64,4 +66,4 @@ Then open <http://localhost:3000>. On Windows you can also double-click `start.b
 2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
 3. Open the **Actions** tab. If the first run failed because step 2 was not done yet, run it again.
 
-Your site will be at `https://<your-username>.github.io/<repository-name>/`. Every push to `master` or `main` updates it.
+The site will be at <https://peterstarr08.github.io/fifthguitar/>. Every push to `master` or `main` updates it.

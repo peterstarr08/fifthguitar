@@ -479,6 +479,9 @@ export to `out/`, trailing slashes) and `NEXT_PUBLIC_BASE_PATH=/<repo>`; local d
 - Any URL built by hand for a file in `public/` must start with `process.env.NEXT_PUBLIC_BASE_PATH ?? ""`
   (`next/link` adds it itself).
 - To build it locally in Git Bash, prefix `MSYS_NO_PATHCONV=1` or the leading `/` is turned into a Windows path.
+- SEO: each page's `metadata` comes from `pageMetadata()` in `lib/seo.ts` (title, description, canonical, link preview with
+  `public/og.png`); the public address is `SITE_URL` there. A new route also goes in `app/sitemap.ts`. The Composer's
+  loading screen is its only pre-rendered text.
 - `README.md` is the public page of the repository (author: Claude, simple English); update it with feature changes.
 
 ## Running on your local network
