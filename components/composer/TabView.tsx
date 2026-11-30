@@ -186,7 +186,7 @@ export default function TabView({ store, engineRef }: { store: Store; engineRef:
       if (dead) return;
       const s = new at.Settings();
       s.core.useWorkers = false;
-      s.core.fontDirectory = "/alphatab/font/";
+      s.core.fontDirectory = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/alphatab/font/`;
       s.core.engine = "svg";
       s.player.enablePlayer = false;
       s.display.scale = zoom;

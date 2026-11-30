@@ -22,7 +22,8 @@ described below, update the relevant section in the same change.
 - `app/looper/page.tsx` — route + metadata for the Practice Looper feature.
 - `components/looper/Looper.tsx` — the Practice Looper feature itself (client component).
 - `components/looper/looper.css` — its styles.
-- `app/fretboard/page.tsx` — route + metadata for the Fretboard Trainer feature.
+- `app/_fretboard/page.tsx` — the Fretboard Trainer route, **switched off for now** (`_` folders are not routed). To restore:
+  rename to `app/fretboard` and uncomment its card in `app/page.tsx`.
 - `components/fretboard/Fretboard.tsx` — the Fretboard Trainer itself (client component).
 - `components/fretboard/fretboard.css` — its styles.
 - `app/composer/page.tsx` — route + metadata for the Composer; renders `components/composer/ComposerLoader.tsx`, a
@@ -39,7 +40,7 @@ described below, update the relevant section in the same change.
 
 ## Adding a new feature
 
-This project has three features so far: the Practice Looper (`/looper`), the Fretboard Trainer (`/fretboard`) and the Composer (`/composer`).
+Two features are live: the Practice Looper (`/looper`) and the Composer (`/composer`). The Fretboard Trainer is switched off (see Structure).
 More are planned. When adding one:
 
 1. Create `app/<feature>/page.tsx` for the route (server component, sets `metadata`).
@@ -88,7 +89,7 @@ Implementation notes:
 - Element lookups go through a small typed `$(id)` helper scoped to the component's root ref, not
   `document.getElementById`, so multiple instances (or remounts) never collide.
 
-## The Fretboard Trainer (`/fretboard`)
+## The Fretboard Trainer (switched off)
 
 Shows a note name; you tap every fret on the neck where that note occurs (there can be more than one correct
 spot). Settings:
@@ -468,6 +469,17 @@ Implementation notes:
   synthetic WAV can be imported through the file input). Keep such tooling outside the repo.
 - Not built yet (planned): a 6-stem model (separate guitar / piano), self-hosting the stem model, `.mxl` export with embedded
   audio, MIDI import, Guitar Pro tempo / meter maps.
+
+## Hosting (GitHub Pages)
+
+`.github/workflows/deploy.yml` builds and publishes on every push to `master` / `main`. It sets `STATIC_EXPORT=1` (static
+export to `out/`, trailing slashes) and `NEXT_PUBLIC_BASE_PATH=/<repo>`; local dev leaves both unset. So:
+
+- Nothing server-only (route handlers using the request, server actions, headers, default `next/image` loader).
+- Any URL built by hand for a file in `public/` must start with `process.env.NEXT_PUBLIC_BASE_PATH ?? ""`
+  (`next/link` adds it itself).
+- To build it locally in Git Bash, prefix `MSYS_NO_PATHCONV=1` or the leading `/` is turned into a Windows path.
+- `README.md` is the public page of the repository (author: Claude, simple English); update it with feature changes.
 
 ## Running on your local network
 

@@ -51,7 +51,7 @@ ctx.onmessage = async (e) => {
     const onnx = await fetchBytes(MODEL_ONNX_URL, MODEL_ONNX_BYTES, "model graph");
     const data = await fetchBytes(MODEL_DATA_URL, MODEL_DATA_BYTES, "stem model (170 MB, first time only)");
 
-    ort.env.wasm.wasmPaths = "/ort/";
+    ort.env.wasm.wasmPaths = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/ort/`;
     // without cross-origin isolation (it would break the YouTube strip) WASM is single-threaded
     ort.env.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
 

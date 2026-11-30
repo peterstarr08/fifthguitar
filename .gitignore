@@ -1,5 +1,3 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
 /node_modules
 /.pnp
@@ -10,38 +8,38 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# build output
 /.next/
 /out/
-
-# production
 /build
+/coverage
+*.tsbuildinfo
+next-env.d.ts
 
-# misc
-.DS_Store
+# copied from node_modules by scripts/ before dev and build
+/public/ort/
+/public/alphatab/
+
+# environment files and keys
+.env*
 *.pem
+*.key
 
-# debug
+# logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# editors and operating system
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
 
-# vercel
+# local tool settings
+.claude/
 .vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
-
-# onnxruntime-web wasm binaries, copied by scripts/copy-ort.mjs
-/public/ort/
-
-# Bravura font copied by scripts/copy-alphatab.mjs
-/public/alphatab/
