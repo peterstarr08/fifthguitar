@@ -5,6 +5,7 @@ import type { Engine } from "./engine";
 import Icon from "./Icon";
 import { kindIcon } from "./track";
 import { chainOf } from "./fxchain";
+import { SOUND_KITS, usesSamples } from "./instruments";
 import { MIX_DEFAULT } from "./model";
 import type { Store } from "./store";
 
@@ -92,6 +93,18 @@ export default function Mixer({ store, engineRef, onOpenFx }: { store: Store; en
                       title="The sound's own built-in reverb / delay / chorus. Turn it off to hear the instrument dry and add space yourself with the Rev / Dly sends. (Tone shaping such as a guitar cabinet stays.)"
                     >
                       Built-in FX {t.dry ? "off" : "on"}
+                    </button>
+                  )}
+                  {usesSamples(t.kind, t.preset) && (
+                    <button
+                      className="cp-fxbtn"
+                      onClick={() => {
+                        const i = SOUND_KITS.findIndex((k) => k.id === (t.kit ?? SOUND_KITS[0].id));
+                        store.setTrack(t.id, { kit: SOUND_KITS[(i + 1) % SOUND_KITS.length].id });
+                      }}
+                      title="Which soundfont the samples come from. Click to cycle Musyng / Fluid / FatBoy (first use downloads ~2 MB)."
+                    >
+                      Samples: {SOUND_KITS.find((k) => k.id === (t.kit ?? SOUND_KITS[0].id))?.label}
                     </button>
                   )}
                   <button className="cp-fxbtn" onClick={() => onOpenFx(t.id)} title="Open this track's effect chain (what is applied, and in what order)">

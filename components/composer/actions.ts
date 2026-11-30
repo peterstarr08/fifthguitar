@@ -297,3 +297,66 @@ export function stampRoll(s: Store, o: { at: number; len: number; rate: number; 
   }
   addNotes(s, notes, (x) => x.pitch === o.pitch && x.tick >= o.at && x.tick < o.at + o.len);
 }
+
+// ---- keyboard selection ---------------------------------------------------------------------
+
+/**
+ * Step the selection to the previous / next note in time (Ctrl+← / →). With nothing selected it starts from
+ * `from` (the playhead). `extend` (Shift) adds the note to the selection instead of replacing it.
+ * Returns the newly selected note, or null.
+ */
+export function selectStep(s: Store, dir: 1 | -1, from: number, extend: boolean): Note | null {
+  if (s.track.hidden) return null;
+  const ns = [...s.scopeNotes()].sort((a, b) => a.tick - b.tick || b.pitch - a.pitch);
+  if (!ns.length) return null;
+  const sel = ns.filter((n) => s.selection.has(n.id));
+  let pick: Note | undefined;
+  if (!sel.length) {
+    pick = dir > 0 ? ns.find((n) => n.tick >= from) ?? ns[ns.length - 1] : [...ns].reverse().find((n) => n.tick <= from) ?? ns[0];
+  } else {
+    // from the edge of the selection in the direction of travel (notes of a chord are visited top to bottom)
+    const edge = dir > 0 ? sel[sel.length - 1] : sel[0];
+    for (let j = ns.indexOf(edge) + dir; j >= 0 && j < ns.length; j += dir) {
+      if (!extend || !s.selection.has(ns[j].id)) { pick = ns[j]; break; }
+    }
+  }
+  if (!pick) return null;
+  if (extend) s.selection.add(pick.id);
+  else s.selection = new Set([pick.id]);
+  s.emit("project");
+  return pick;
+}
+
+/**
+ * Move the selection to the note above / below that sounds at the same time (Ctrl+↑ / ↓): walks through the
+ * notes of a chord. `extend` adds it instead.
+ */
+export function selectVertical(s: Store, dir: 1 | -1, extend: boolean): Note | null {
+  if (s.track.hidden) return null;
+  const ns = s.scopeNotes();
+  const sel = ns.filter((n) => s.selection.has(n.id));
+  if (!sel.length) return null;
+  const ref = dir > 0 ? sel.reduce((a, b) => (b.pitch > a.pitch ? b : a)) : sel.reduce((a, b) => (b.pitch < a.pitch ? b : a));
+  const overlap = (n: Note) => n.tick < ref.tick + ref.dur && n.tick + n.dur > ref.tick;
+  const cands = ns.filter((n) => n !== ref && overlap(n) && (dir > 0 ? n.pitch > ref.pitch : n.pitch < ref.pitch) && !(extend && s.selection.has(n.id)));
+  if (!cands.length) return null;
+  const pick = cands.reduce((a, b) => (Math.abs(b.pitch - ref.pitch) < Math.abs(a.pitch - ref.pitch) || (b.pitch === a.pitch && Math.abs(b.tick - ref.tick) < Math.abs(a.tick - ref.tick)) ? b : a));
+  if (extend) s.selection.add(pick.id);
+  else s.selection = new Set([pick.id]);
+  s.emit("project");
+  return pick;
+}
+
+/** Shift the start of the selection by `delta` ticks while its end stays put (Alt+[ / ]). */
+export function moveStart(s: Store, delta: number) {
+  const sel = selected(s);
+  if (!sel.length) return;
+  const d = Math.max(delta, -Math.min(...sel.map((n) => n.tick)));
+  s.edit(() =>
+    sel.forEach((n) => {
+      const dd = Math.min(d, n.dur - 15);
+      n.tick += dd;
+      n.dur -= dd;
+    }),
+  );
+}

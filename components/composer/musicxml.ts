@@ -446,6 +446,7 @@ export function importMusicXml(xml: string): Project {
       eqSolo: s?.eqSolo,
       duck: s?.duck,
       dry: s?.dry,
+      kit: s?.kit,
       sendR: s?.sendR,
       sendD: s?.sendD,
       fx: s?.fx,

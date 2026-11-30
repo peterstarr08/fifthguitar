@@ -48,8 +48,11 @@ const SHORTCUTS: [string, string][] = [
   ["Click / drag (draw)", "Add a note; drag sideways to set its length"],
   ["Drag note / its right edge", "Move / resize (hold Alt to bypass snap)"],
   ["Shift+click · drag empty (select)", "Add to selection · marquee select"],
-  ["← → ↑ ↓", "Nudge selection by grid / semitone (Shift: bar / octave)"],
-  ["[ ]  ·  − =", "Shorten / lengthen · velocity down / up (10)"],
+  ["← → ↑ ↓", "Move the selected notes by one grid step / semitone (Shift: a bar / an octave; Alt+← →: fine, a quarter of the grid)"],
+  ["Ctrl+← →", "Select the previous / next note (from the playhead when nothing is selected); Shift adds to the selection"],
+  ["Ctrl+↑ ↓", "Select the note above / below in the same chord (Shift adds)"],
+  ["[ ]", "Shorten / lengthen the selected notes by one grid step (Shift: fine steps; Alt: move the start, the end stays)"],
+  ["− =", "Velocity down / up (10)"],
   ["Drag in the velocity strip", "Set a note's velocity; drag sideways to paint across notes"],
   ["Ctrl+A / C / X / V", "Select all · copy · cut · paste at playhead"],
   ["Ctrl+D", "Duplicate selection after itself (rounded to whole bars)"],
@@ -332,6 +335,7 @@ export default function Composer() {
       const el = e.target as HTMLElement;
       if (el.closest("input[type=text], input[type=number], textarea")) return;
       if (el.tagName === "SELECT" && e.key !== "Escape") return;
+      if (el.matches("input[type=range]") && e.key.startsWith("Arrow")) return; // the slider owns its arrows
       const eng = engineRef.current;
       if (!eng) return;
       if (showRef.current) {
@@ -419,6 +423,23 @@ export default function Composer() {
         }
         return;
       }
+      const reveal = (n: { id: number } | null | undefined) => {
+        const note = n && store.track.notes.find((m) => m.id === n.id);
+        if (note) store.view.reveal?.(note);
+      };
+      // Ctrl+arrows: select the previous / next note (Shift adds), or walk up / down through a chord
+      if (ctrl && !e.altKey && e.key.startsWith("Arrow")) {
+        done();
+        const n =
+          e.key === "ArrowLeft" || e.key === "ArrowRight"
+            ? A.selectStep(store, e.key === "ArrowRight" ? 1 : -1, eng.tick(), e.shiftKey)
+            : A.selectVertical(store, e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
+        if (n) {
+          eng.preview(store.track.id, n.pitch, n.vel);
+          reveal(n);
+        }
+        return;
+      }
       if (ctrl) {
         switch (k) {
           case "z": done(); return e.shiftKey ? store.redo() : store.undo();
@@ -433,10 +454,16 @@ export default function Composer() {
         }
         return;
       }
+      const fine = Math.max(10, Math.round(g / 4)); // Alt = fine steps (a quarter of the grid), like Alt-dragging off the grid
       const arrow = (dt: number, dr: number) => {
         done();
+        if (!store.selection.size) {
+          if (panelRef.current === "editor") store.toast("Select notes first: click one, Ctrl+A, or Ctrl+← / → to pick one from the playhead", 2600);
+          return;
+        }
         const p = A.nudge(store, dt, dr);
         if (p !== null && dr) eng.preview(store.track.id, p);
+        reveal(store.track.notes.find((n) => store.selection.has(n.id)));
       };
       switch (e.key) {
         case " ": done(); return void eng.toggle();
@@ -463,12 +490,14 @@ export default function Composer() {
           }
           return setPanel(null);
         }
-        case "ArrowLeft": return arrow(-(e.shiftKey ? bar : g), 0);
-        case "ArrowRight": return arrow(e.shiftKey ? bar : g, 0);
+        case "ArrowLeft": return arrow(-(e.altKey ? fine : e.shiftKey ? bar : g), 0);
+        case "ArrowRight": return arrow(e.altKey ? fine : e.shiftKey ? bar : g, 0);
         case "ArrowUp": return arrow(0, store.track.kind === "drums" ? -1 : e.shiftKey ? -12 : -1);
         case "ArrowDown": return arrow(0, store.track.kind === "drums" ? 1 : e.shiftKey ? 12 : 1);
-        case "[": done(); return A.resize(store, -g);
-        case "]": done(); return A.resize(store, g);
+        case "[": done(); return e.altKey ? A.moveStart(store, -g) : A.resize(store, -g);
+        case "]": done(); return e.altKey ? A.moveStart(store, g) : A.resize(store, g);
+        case "{": done(); return A.resize(store, -fine); // Shift+[ / ]: fine
+        case "}": done(); return A.resize(store, fine);
         case "-": done(); return A.velocity(store, -10);
         case "=":
         case "+": done(); return A.velocity(store, 10);

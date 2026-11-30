@@ -79,6 +79,57 @@ export const PATCHES: Record<string, Patch> = {
     filter: { type: "lowpass", cutoff: 2200, res: 1, env: 2.4, keytrack: 0.6 },
     amp: { a: 0.002, d: 0.22, s: 0, r: 0.12 }, fenv: { a: 0.002, d: 0.2, s: 0, r: 0.1 },
   }),
+  // -- riff leads: dry, fast, punchy, built to cut through a mix (no FX; add space in the mixer if wanted)
+  // Fitted to the keyboard part of the "How To Make A Riff" clip (spectrum / envelope measurements of its first 25 s; approximate, by numbers not by ear):
+  // chords = dark, odd-harmonic-only (3rd harmonic ~ -27 dB), 16th-note stabs that decay to ~50% in 100 ms, with a resonant ~1.1 kHz peak on each hit;
+  // melody = two square voices ~30 cents apart, odd harmonics strong (3rd -10 dB, 5th -7 dB), clean and dry.
+  "Goose Chords": patch({
+    layers: [L("square", 2, 10), L("triangle", 1, 0, 0.35), L("sawtooth", 1, 0, 0.12)],
+    filter: { type: "lowpass", cutoff: 560, res: 2.4, env: 1.7, keytrack: 0.25 },
+    amp: { a: 0.006, d: 0.16, s: 0.4, r: 0.1 }, fenv: { a: 0.004, d: 0.1, s: 0.08, r: 0.08 }, vol: -2,
+  }),
+  "Goose Lead": patch({
+    layers: [L("square", 2, 18), L("triangle", 1, 0, 0.5)],
+    filter: { type: "lowpass", cutoff: 2100, res: 1.2, env: 0.9, keytrack: 0.65 },
+    amp: { a: 0.006, d: 0.2, s: 0.85, r: 0.08 }, fenv: { a: 0.005, d: 0.16, s: 0.35, r: 0.1 }, vol: -2,
+  }),
+  "Honk Lead": patch({ // nasal, vowel-like "wah" on every note: the filter snaps open then settles on a resonant peak
+    layers: [L("square", 2, 5), L("sawtooth", 1, 0, 0.45)],
+    filter: { type: "lowpass", cutoff: 900, res: 2.6, env: 2.6, keytrack: 0.75 },
+    amp: { a: 0.003, d: 0.15, s: 0.9, r: 0.05 }, fenv: { a: 0.012, d: 0.16, s: 0.3, r: 0.1 }, vol: -2,
+  }),
+  "Buzz Honk": patch({ // narrower, buzzier and more throaty: band-passed saws with a fast wobble
+    layers: [L("sawtooth", 2, 7), L("square", 1, 0, 0.5, 0.5)],
+    filter: { type: "bandpass", cutoff: 1100, res: 0.85, env: 1.4, keytrack: 0.8 },
+    amp: { a: 0.002, d: 0.12, s: 0.92, r: 0.04 }, fenv: { a: 0.01, d: 0.12, s: 0.45, r: 0.08 },
+    lfo: { rate: 6.5, pitch: 0, filter: 380 }, vol: 1,
+  }),
+  "Riff Square": patch({ // plain hard square: tight, bright, almost no release
+    layers: [L("square", 2, 4)],
+    filter: { type: "lowpass", cutoff: 3200, res: 1.2, env: 1.6, keytrack: 0.8 },
+    amp: { a: 0.002, d: 0.1, s: 0.95, r: 0.035 }, fenv: { a: 0.002, d: 0.12, s: 0.35, r: 0.06 }, vol: -2,
+  }),
+  "Zap Pluck": patch({ // very short filter "pew": good for fast tapped runs
+    layers: [L("sawtooth", 2, 8), L("square", 1, 0, 0.35, 2)],
+    filter: { type: "lowpass", cutoff: 500, res: 1.8, env: 4, keytrack: 0.8 },
+    amp: { a: 0.002, d: 0.22, s: 0.15, r: 0.06 }, fenv: { a: 0.002, d: 0.11, s: 0, r: 0.05 },
+  }),
+  "Screech Lead": patch({ // saw + a fifth above, hard resonance: sync-lead style, cuts through anything
+    layers: [L("sawtooth", 2, 10), L("sawtooth", 1, 0, 0.5, 1.5)],
+    filter: { type: "lowpass", cutoff: 2600, res: 2, env: 1.8, keytrack: 0.9 },
+    amp: { a: 0.003, d: 0.14, s: 0.9, r: 0.05 }, fenv: { a: 0.004, d: 0.2, s: 0.4, r: 0.08 },
+    lfo: { rate: 6, pitch: 12, filter: 0 }, vol: -3,
+  }),
+  "Talk Lead": patch({ // slow-ish vowel sweep (talk-box feel): the band-pass breathes with the LFO
+    layers: [L("sawtooth", 3, 9)],
+    filter: { type: "bandpass", cutoff: 1400, res: 0.7, env: 0.6, keytrack: 0.7 },
+    amp: { a: 0.004, d: 0.2, s: 0.9, r: 0.07 }, lfo: { rate: 3.2, pitch: 0, filter: 700 }, vol: 1,
+  }),
+  "Mono Fat": patch({ // thick saw lead, a bit of pitch wobble, no frills
+    layers: [L("sawtooth", 3, 12), L("sawtooth", 1, 0, 0.5, 0.5)],
+    filter: { type: "lowpass", cutoff: 3800, res: 0.9, env: 1.2, keytrack: 0.85 },
+    amp: { a: 0.003, d: 0.15, s: 0.9, r: 0.06 }, lfo: { rate: 5.5, pitch: 8, filter: 0 }, vol: -3,
+  }),
   // -- pads & textures
   "Glass Pad": patch({
     layers: [L("triangle", 4, 9), L("sine", 1, 0, 0.3, 2), L("sine", 1, 0, 0.12, 4)],
@@ -171,6 +222,7 @@ export const PATCH_NAMES = Object.keys(PATCHES);
 
 /** The preset browser's categories (every factory patch is in exactly one). */
 export const PATCH_GROUPS: [string, string[]][] = [
+  ["Riff leads", ["Goose Chords", "Goose Lead", "Buzz Honk", "Honk Lead", "Riff Square", "Zap Pluck", "Screech Lead", "Talk Lead", "Mono Fat"]],
   ["Leads", ["Supersaw Lead", "Modern Lead", "Arp Square"]],
   ["Chords & plucks", ["Supersaw Chords", "Pop Saw Pluck"]],
   ["Pads", ["Glass Pad", "Shimmer Pad", "Warm Analog Pad", "Cloud Pad", "Vox Pad"]],

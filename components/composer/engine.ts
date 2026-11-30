@@ -185,7 +185,7 @@ export class Engine {
         }
         continue;
       }
-      const key = `${t.kind}/${t.preset}`;
+      const key = `${t.kind}/${t.preset}/${t.kit ?? ""}`;
       if (s.key !== key) this.load(t, s, key);
       else if (s.voice?.setDry && !!s.dry !== !!t.dry) {
         s.dry = !!t.dry;
@@ -468,7 +468,7 @@ export class Engine {
     try {
       const pat = this.patchOf(t);
       s.patchSig = pat ? JSON.stringify(pat) : undefined;
-      const v = await createVoice(t.kind, t.preset, s.duck, pat);
+      const v = await createVoice(t.kind, t.preset, s.duck, pat, t.kit);
       if (token !== s.token) return v.dispose();
       s.voice = v;
       s.drumSig = undefined;

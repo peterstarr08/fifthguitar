@@ -108,6 +108,15 @@ const SF: Record<string, string> = {
   ...SF_KEYS,
 };
 
+/** The General MIDI soundfonts a sampled sound can come from (same instrument names in each; the first is the default). */
+export const SOUND_KITS: { id: string; label: string }[] = [
+  { id: "MusyngKite", label: "Musyng" },
+  { id: "FluidR3_GM", label: "Fluid" },
+  { id: "FatBoy", label: "FatBoy" },
+];
+/** True when the preset plays soundfont samples (so the kit choice means something). */
+export const usesSamples = (kind: TrackKind, preset: string) => kind !== "drums" && kind !== "none" && !!SF[preset] && !PATCHES[preset] && preset !== "808 Sub";
+
 /** Insert FX per guitar preset: the chorus + short delay + plate is the glassy Polyphia-style clean. */
 async function guitarFx(preset: string): Promise<Tone.ToneAudioNode[]> {
   const rev = (decay: number, wet: number) => new Tone.Reverb({ decay, wet });
@@ -128,7 +137,9 @@ async function guitarFx(preset: string): Promise<Tone.ToneAudioNode[]> {
       fx = [
         ...(preset === "Distortion" ? [new Tone.Distortion({ distortion: 0.25, wet: 0.3 })] : []),
         new Tone.Filter({ type: "highpass", frequency: 85, rolloff: -12 }),
+        new Tone.Filter({ type: "peaking", frequency: 115, Q: 1, gain: 2.5 }), // open-back cabinet thump
         new Tone.Filter({ type: "peaking", frequency: 900, Q: 0.8, gain: 2.5 }),
+        new Tone.Filter({ type: "peaking", frequency: 2600, Q: 1.3, gain: 2.5 }), // speaker presence peak
         new Tone.Filter({ type: "lowpass", frequency: 5000, rolloff: -24 }),
         rev(1.0, 0.1),
       ];
@@ -140,14 +151,15 @@ async function guitarFx(preset: string): Promise<Tone.ToneAudioNode[]> {
   return fx;
 }
 
-async function sampled(preset: string, kind: TrackKind, out: Tone.ToneAudioNode): Promise<Voice> {
+async function sampled(preset: string, kind: TrackKind, out: Tone.ToneAudioNode, kit?: string): Promise<Voice> {
   const head = new Tone.Gain(1);
   const fx = kind === "guitar" ? await guitarFx(preset) : [];
   head.chain(...fx, out);
   let dry = false;
 
   // keep downloaded samples in the browser cache so the second visit (and offline use) is instant
-  const sf = await loadPitchVoice(SF[preset], head, "fifthguitar-samples");
+  // a kit that fails to download falls back to the default one before the plain-synth fallback kicks in
+  const sf = await loadPitchVoice(SF[preset], head, "fifthguitar-samples", kit).catch(() => loadPitchVoice(SF[preset], head, "fifthguitar-samples"));
   return {
     bendable: true,
     setDry: (d) => {
@@ -503,7 +515,7 @@ export const FX_PRESETS = ["None", "Wide", "Space", "Tape", "Phaser", "Auto-filt
 // ---- factory --------------------------------------------------------------------------------
 
 /** Build the voice for a track. Sampled instruments fall back to a plain synth if samples can't load. */
-export async function createVoice(kind: TrackKind, preset: string, out: Tone.ToneAudioNode, patch?: Patch): Promise<Voice> {
+export async function createVoice(kind: TrackKind, preset: string, out: Tone.ToneAudioNode, patch?: Patch, kit?: string): Promise<Voice> {
   if (kind === "none") throw new Error("a track with no instrument has no voice");
   if (kind === "drums") {
     if (isSampleKit(preset)) {
@@ -522,7 +534,7 @@ export async function createVoice(kind: TrackKind, preset: string, out: Tone.Ton
   }
   if ((kind === "synth" && !SF_KEYS[preset]) || preset === "808 Sub") return synthVoice(preset, out);
   try {
-    return await sampled(preset, kind, out);
+    return await sampled(preset, kind, out, kit);
   } catch {
     return synthVoice(kind === "bass" ? "808 Sub" : kind === "synth" ? "Warm Keys" : "Arp Pluck", out);
   }

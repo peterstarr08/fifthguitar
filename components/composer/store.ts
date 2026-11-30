@@ -63,7 +63,7 @@ export class Store {
   lock = false; // snap drawn / moved notes to the project scale
   follow = true;
   /** Horizontal view shared by the roll and the lanes under it (written by the roll each frame). */
-  view: { x: number; ppt: number; scrollTo?: (x: number) => void; zoomH?: (f: number, ax: number) => void; rows?: { zoom: (f: number) => void; fit: () => void }; laneSync?: (scrollY: number, lane: number) => void; scrollLanes?: (dy: number) => void } = { x: 0, ppt: 0.12 }; // scrollTo: set by the roll so other views can drive it
+  view: { x: number; ppt: number; scrollTo?: (x: number) => void; zoomH?: (f: number, ax: number) => void; rows?: { zoom: (f: number) => void; fit: () => void }; reveal?: (n: Note) => void; laneSync?: (scrollY: number, lane: number) => void; scrollLanes?: (dy: number) => void } = { x: 0, ppt: 0.12 }; // scrollTo: set by the roll so other views can drive it
   drawn = 0; // bumped on every roll repaint so lanes know to follow
   /** Keyboard player: on / off, the octave of the lower row's C, and the pitches currently held (pitch -> how many keys hold it). */
   keys = { on: false, oct: 3 };
@@ -220,7 +220,7 @@ export class Store {
   }
 
   /** Per-track settings the sidebar edits (kept out of components so they can stay prop-immutable). */
-  setTrack(id: number, patch: Partial<Pick<Track, "duck" | "fx" | "preset" | "hidden" | "sendR" | "sendD" | "dry" | "vol" | "pan" | "mute" | "solo">>, kind: "mixer" | "preset" = "preset") {
+  setTrack(id: number, patch: Partial<Pick<Track, "duck" | "fx" | "preset" | "hidden" | "sendR" | "sendD" | "dry" | "kit" | "vol" | "pan" | "mute" | "solo">>, kind: "mixer" | "preset" = "preset") {
     const t = this.project.tracks.find((x) => x.id === id);
     if (!t) return;
     Object.assign(t, patch);
@@ -271,6 +271,9 @@ export class Store {
   setRowControls(rows: { zoom: (f: number) => void; fit: () => void }) {
     this.view.rows = rows;
   }
+  setReveal(fn: (n: Note) => void) {
+    this.view.reveal = fn;
+  }
 
   /** Tuning (open-string MIDI pitches, highest first) and capo for the tab; stored tab positions that no longer fit are recomputed. */
   setTuning(id: number, tuning: number[] | undefined, capo: number) {
@@ -312,6 +315,7 @@ export class Store {
       t.tuning = undefined;
       t.capo = undefined;
       t.dry = undefined;
+      t.kit = undefined;
     }
     t.kind = kind;
     t.preset = kind === "none" ? "" : preset;

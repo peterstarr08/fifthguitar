@@ -33,6 +33,16 @@ const GAIN = 5; // smplr's Soundfont extraGain
 const VIB_HZ = 5.4;
 const VIB_CENTS = 28;
 
+/** A plucked string is damped by the hand, not by an envelope: note-off stops it in ~0.1 s (exponential), a bass a little slower. */
+const GUITAR_RELEASE = 0.12;
+/** Legato: a new note this close (semitones) to one still ringing is on the same string, so it cuts the old one (a bass is one voice: any distance). */
+const LEGATO_SEMIS = 3;
+const LEGATO_FADE = 0.02; // seconds
+/** Strum: guitar notes that start together (a chord) are spread low -> high by this many seconds each, capped, like a real down-strum. */
+const STRUM_GAP = 0.009;
+const STRUM_MAX = 0.045;
+const BASS_RELEASE = 0.2;
+
 const NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 /** "Db3" -> MIDI 49 (null for anything that isn't a note name). */
 function toMidi(name: string): number | null {
@@ -77,10 +87,10 @@ async function decodeAll(ctx: BaseAudioContext, data: Record<string, string>): P
 }
 
 /** Load a General MIDI soundfont instrument (e.g. "electric_guitar_clean") as a pitch-bendable voice. */
-export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode, cacheName: string): Promise<PitchVoice> {
+export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode, cacheName: string, kit: string = KIT): Promise<PitchVoice> {
   const ctx = Tone.getContext().rawContext as unknown as AudioContext;
   const storage: Storage = typeof caches !== "undefined" ? new CacheStorage(cacheName) : HttpStorage;
-  const url = `https://gleitz.github.io/midi-js-soundfonts/${KIT}/${instrument}-${pickFormat()}.js`;
+  const url = `https://gleitz.github.io/midi-js-soundfonts/${kit}/${instrument}-${pickFormat()}.js`;
   const buffers = await decodeAll(ctx, parseMidiJs(await (await storage.fetch(url)).text()));
   if (!buffers.size) throw new Error("No samples decoded");
   const keys = [...buffers.keys()].sort((a, b) => a - b);
@@ -88,25 +98,50 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
 
   const bus = new Tone.Gain(1).connect(out);
   const live = new Set<{ src: AudioBufferSourceNode; env: GainNode; lfo?: OscillatorNode }>();
+  // Realism only for plucked strings (not the soundfont piano / strings / brass that share this loader).
+  const isBass = /bass/.test(instrument);
+  const plucked = /guitar|bass/.test(instrument);
+  const releaseOf = plucked ? (isBass ? BASS_RELEASE : GUITAR_RELEASE) : RELEASE;
+  const ringing = new Map<number, { src: AudioBufferSourceNode; env: GainNode; start: number; stopAt: number }>(); // last note per pitch
+  const chord = { t: -1, n: 0 }; // notes that start together, to strum them
 
   const voice: PitchVoice = {
     play(pitch, dur, vel, time, art) {
+      if (plucked && !isBass) {
+        // a chord arrives as simultaneous notes: stagger them a few ms, low string first, and a touch of looseness
+        if (Math.abs(time - chord.t) < 0.004) chord.n++;
+        else {
+          chord.t = time;
+          chord.n = 0;
+        }
+        if (chord.n > 0) time += Math.min(STRUM_MAX, chord.n * STRUM_GAP) + Math.random() * 0.002;
+      }
       const root = nearest(pitch);
-      const base = (pitch - root) * 100; // cents from the sample's own pitch
+      // Every sample is identical, so repeated notes sound like a machine gun: nudge pitch (+-3 cents) and level (+-0.6 dB) a hair.
+      const base = (pitch - root) * 100 + (plucked ? (Math.random() - 0.5) * 6 : 0);
       const src = ctx.createBufferSource();
       src.buffer = buffers.get(root)!;
       const velGain = (vel * vel) / 16129;
       const gain = ctx.createGain();
-      gain.gain.value = velGain * GAIN;
+      gain.gain.value = velGain * GAIN * (plucked ? 0.93 + Math.random() * 0.14 : 1);
       const env = ctx.createGain();
       let tail: AudioNode = gain;
+      if (plucked) {
+        // soft playing is darker: the soundfont has one velocity layer, so roll the highs off with velocity
+        const tone = ctx.createBiquadFilter();
+        tone.type = "lowpass";
+        tone.frequency.value = 2200 + Math.pow(Math.min(127, vel) / 127, 1.4) * 13000;
+        tone.Q.value = 0.5;
+        gain.connect(tone);
+        tail = tone;
+      }
       let filt: BiquadFilterNode | undefined;
       if (art?.pm) {
         // a palm on the bridge soaks up the highs and stops the string almost at once
         filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
         filt.frequency.value = 900 + vel * 8;
-        gain.connect(filt);
+        tail.connect(filt);
         tail = filt;
       }
       src.connect(gain);
@@ -149,18 +184,40 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
       }
 
       const hold = art?.pm ? Math.min(dur, 0.16) : dur;
-      const rel = art?.pm ? 0.05 : RELEASE;
+      const rel = art?.pm ? 0.05 : releaseOf;
       const end = time + Math.max(hold, 0.03);
+      const expo = plucked && !art?.pm;
       env.gain.setValueAtTime(1, end);
-      env.gain.linearRampToValueAtTime(0, end + rel);
+      if (expo) env.gain.setTargetAtTime(0, end, rel / 3.5); // exponential damp
+      else env.gain.linearRampToValueAtTime(0, end + rel);
       src.start(time);
-      src.stop(end + rel);
+      src.stop(end + rel * (expo ? 1.6 : 1));
+      if (plucked) {
+        // a string can only sound once: replaying a pitch, or playing a close neighbour (same string = legato / hammer-on
+        // feel), damps the earlier note that is still ringing. Chord tones (same start) are left alone.
+        for (const [pp, prev] of ringing) {
+          const near = pp === pitch || isBass || Math.abs(pp - pitch) <= LEGATO_SEMIS;
+          if (!near || prev.start >= time - 0.015 || prev.stopAt <= time) continue;
+          const fade = pp === pitch ? 0.012 : LEGATO_FADE;
+          try {
+            prev.env.gain.cancelScheduledValues(time);
+            prev.env.gain.setTargetAtTime(0, time, fade / 3);
+            prev.src.stop(time + fade * 2.5);
+            prev.stopAt = time + fade * 2.5;
+          } catch {
+            /* already stopped */
+          }
+        }
+        ringing.set(pitch, { src, env, start: time, stopAt: end + rel * (expo ? 1.6 : 1) });
+      }
       const v = { src, env, lfo };
       live.add(v);
       src.onended = () => {
         live.delete(v);
+        if (ringing.get(pitch)?.src === src) ringing.delete(pitch);
         src.disconnect();
         gain.disconnect();
+        if (tail !== gain && tail !== filt) tail.disconnect();
         filt?.disconnect();
         env.disconnect();
         lfo?.disconnect();

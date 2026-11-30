@@ -307,6 +307,7 @@ export interface Track {
   clips?: Clip[];
   eq?: EqBand[];
   eqSolo?: number; // index of the band being auditioned, if any
+  kit?: string; // which General MIDI soundfont the sampled sound comes from ("MusyngKite" default | "FluidR3_GM" | "FatBoy"); see SOUND_KITS in instruments.ts
   dry?: boolean; // play without the sound's own reverb / delay / chorus (the mixer's "Built-in FX" switch)
   sendR?: number; // send to the shared reverb bus, 0..1
   sendD?: number; // send to the shared delay bus, 0..1

@@ -174,8 +174,8 @@ Features beyond the basic roll:
   octaves), amp ADSR, a patch LFO (vibrato + filter mod through `detune`; **never `detune` on buffer sources**, see the soundfont gotcha),
   and an FX tail (drive, chorus, width, delay, reverb, shimmer = reverb into a +12 PitchShift). Factory patches ship with every effect OFF (`FX0`: 0 / neutral width), so all main post-processing happens in the mixer (sends, bus
   effects, Built-in FX); the editor's Effects card is still there to add a little locally. The unison stereo fan is fixed, not tied to `fx.width`.
-  `PATCHES` is the factory library (21 modern
-  pop / guitarist-producer sounds: supersaw chords / lead, saw pluck, glass / shimmer / warm / cloud pads, drone, swell, ambient texture,
+  `PATCHES` is the factory library (30 modern
+  pop / guitarist-producer sounds: a "Riff leads" group of dry, punchy leads (Goose Chords + Goose Lead fitted to the "How To Make A Riff" clip, Buzz Honk, Honk Lead, Riff Square, Zap Pluck, Screech Lead, Talk Lead, Mono Fat; filter-envelope "wah" + resonance, near-zero release), supersaw chords / lead, saw pluck, glass / shimmer / warm / cloud pads, drone, swell, ambient texture,
   vox pad, strings, brass, Rhodes / Wurli / lofi keys, bell, sub and Reese bass); `PATCH_NAMES` are listed first in the synth presets and
   Sub / Reese are also bass presets. A patch is plain data (`Patch`); editing stores an override on the track, `Track.synth = {base, patch}`
   (ignored once `preset` no longer equals `base`, saved in the sidecar), and the engine pushes it to the live voice with `setPatch` (FX apply
@@ -326,6 +326,11 @@ Features beyond the basic roll:
   pitch snaps to quarter tones, range 0-3 semitones, first point pinned to the note's start). It always *replaces*
   `note.bend` instead of editing the array, because undo snapshots (`store.clone`) copy notes shallowly and share it.
   Overdrive / Distortion guitars get a cabinet (85 Hz high-pass, 900 Hz bump, 5 kHz low-pass) in `guitarFx`.
+  **Pluck realism** (`loadPitchVoice`, guitars + basses only, detected from the instrument name; piano / strings / brass keep the old path):
+  +-3 cents / +-0.6 dB random per note (identical samples sound like a machine gun), velocity-dependent low-pass (the soundfont has one velocity
+  layer: soft = darker), exponential note-off damping (0.12 s guitar / 0.2 s bass instead of a 0.3 s linear
+  fade) and a same-pitch choke (replaying a pitch damps the previous note still ringing); a pick-click noise burst on the attack was tried and removed (annoying on every note). The cab for Overdrive / Distortion also has a 115 Hz thump
+  and 2.6 kHz presence peak. **Legato + strum** (same file, constants `LEGATO_SEMIS` / `STRUM_GAP` ...): a new note within 3 semitones of one still ringing (any distance on a bass) damps it over 20 ms (same-string feel; chord tones, which start together, are exempt); guitar notes that start together are staggered ~9 ms each, low -> high (a down-strum, max 45 ms). Both are O(1) per note (a small Map, no extra nodes). **Sample kits**: `Track.kit` picks the soundfont (MusyngKite default | FluidR3_GM | FatBoy, `SOUND_KITS` in `instruments.ts`), cycled by the mixer strip's *Samples* button for any track whose preset uses samples (`usesSamples`); the engine voice key includes it so a change reloads the voice, and a kit that fails to download falls back to the default one. All by numbers, not auditioned: tune the constants at the top of `sampler.ts` by ear.
 - **Tab view** (dock tab *Tab* on guitar / bass / synth tracks; `TabView.tsx` + `tab.ts` + `fretting.ts`): the track drawn as a
   Guitar Pro style score (staff + tab, or tab only) by alphaTab, fed with alphaTex that `buildTabText` generates from the notes, so it
   follows edits. Notes carry `str` / `fret` (1 = highest string, fret counted from the capo as in a printed tab) when they came from
@@ -351,6 +356,13 @@ Features beyond the basic roll:
   tempo / meter (a tab with changing time signatures draws on the first one, as the roll does); drums have no tab; harmonics and
   other GP effects we don't import aren't drawn. Checked headless against a Gp7Exporter-made file (tuning, capo, bend, dead, grace,
   triplets) and the exact positions round-trip.
+- **Keyboard note editing** (`Composer.tsx` key handler + `actions.ts`): arrows move the selection by grid / semitone (Shift = bar /
+  octave, Alt+← → = a quarter grid), **Ctrl+← →** selects the previous / next note (from the playhead when nothing is selected,
+  Shift extends; `selectStep`), **Ctrl+↑ ↓** walks through the notes of a chord (`selectVertical`), `[ ]` resize (Shift = fine,
+  Alt = move the start with the end fixed, `moveStart`). The roll scrolls to keep the note on screen (`store.view.reveal`, set by
+  `RollCanvas` via `store.setReveal`). Pressing on the roll blurs any focused toolbar control so sliders / selects don't eat the
+  arrows, and a focused range input keeps its own arrows. Hit testing: the right ~40 % of a short note (max `EDGE` px) plus
+  `EDGE_OUT` px past its end resize it, and rows thinner than 12 px accept 3 px of vertical slack.
 - **Vertical zoom** (toolbar: shorter rows / **Fit** / taller rows, key **Z**, Alt+wheel): row height is closure state in `RollCanvas.tsx` (5-48 px;
   drums / audio rows are fixed), reached from the toolbar through `store.view.rows` (registered by `store.setRowControls`). Fit sizes the
   rows so the pitch range of the selected notes (else all notes; an empty track shows C3-C5) fills the roll.

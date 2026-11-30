@@ -12,6 +12,7 @@ import type { Store } from "./store";
 
 const RULER = 26;
 const EDGE = 9; // px of a note's right side that grabs for resizing
+const EDGE_OUT = 6; // px past a note's end that still grab its right edge (resize)
 const PAD = 3; // px of slack around a note's left / right end when grabbing it (touchpads and thin notes are hard to hit exactly)
 const DRAG_PX = 2; // movement before a click on a note turns into a drag
 const DRUM_ROW_H = 30;
@@ -134,17 +135,21 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
     const noteAt = (sx: number, sy: number): { note: Note; edge: boolean } | null => {
       const ns = store.track.hidden ? [] : store.scopeNotes();
       const k = kind();
-      for (let i = ns.length - 1; i >= 0; i--) {
-        const n = ns[i];
-        const row = rowOfPitch(k, n.pitch);
-        if (row < 0) continue;
-        const x = xOf(n.tick);
-        const w = Math.max(n.dur * ppt, 4);
-        const y = yOf(row);
-        // the right edge grabs for resizing: up to EDGE px, but never more than a third of a narrow note (the old rule needed a note wider
-        // than 14 px, so at the default zoom 1/16 notes could not be resized at all)
-        const zone = Math.min(EDGE, Math.max(3, w / 3));
-        if (sx >= x - PAD && sx <= x + w + PAD && sy >= y && sy < y + rH()) return { note: n, edge: w >= 6 && sx > x + w - zone };
+      // thin rows (zoomed out / Fit) are hard to hit with a touchpad: a second pass accepts a few px above / below the row
+      for (const slack of rH() < 12 ? [0, 3] : [0]) {
+        for (let i = ns.length - 1; i >= 0; i--) {
+          const n = ns[i];
+          const row = rowOfPitch(k, n.pitch);
+          if (row < 0) continue;
+          const x = xOf(n.tick);
+          const w = Math.max(n.dur * ppt, 4);
+          const y = yOf(row);
+          if (sx < x - PAD || sx > x + w + EDGE_OUT || sy < y - slack || sy >= y + rH() + slack) continue;
+          // the right edge resizes: the last ~40% of a short note (max EDGE px) plus a few px just past its end, so even a 1/32 note at the
+          // default zoom can be grabbed for resizing without pixel hunting; the left part always moves it
+          const zone = Math.min(EDGE, Math.max(3, w * 0.4));
+          return { note: n, edge: sx > x + w - zone };
+        }
       }
       return null;
     };
@@ -637,6 +642,9 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
     };
 
     const runDown = (e: PointerEvent) => {
+      // a slider / select / button focused earlier would otherwise eat the arrow keys (or Space) meant for the notes
+      const fe = document.activeElement;
+      if (fe instanceof HTMLElement && fe !== document.body && !sc.contains(fe)) fe.blur();
       shiftDown = e.shiftKey;
       altDown = e.altKey;
       hover = null; // the ghost gives way to the real note
@@ -954,6 +962,21 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       dirty = true;
     });
     store.setRowControls({ zoom: zoomRows, fit: fitRows });
+    // keyboard selection / nudging: scroll just enough that the note is on screen
+    store.setReveal((n: Note) => {
+      const margin = 24;
+      const x0 = xOf(n.tick);
+      const x1 = xOf(n.tick + n.dur);
+      if (x0 < GUTTER + margin) sc.scrollLeft = Math.max(0, sc.scrollLeft - (GUTTER + margin - x0));
+      else if (x1 > W - margin) sc.scrollLeft += Math.min(x0 - GUTTER - margin, x1 - (W - margin));
+      const row = rowOfPitch(kind(), n.pitch);
+      if (row >= 0) {
+        const y0 = yOf(row);
+        if (y0 < RULER + margin) sc.scrollTop = Math.max(0, sc.scrollTop - (RULER + margin - y0));
+        else if (y0 + rH() > H - margin) sc.scrollTop += y0 + rH() - (H - margin);
+      }
+      dirty = true;
+    });
 
     const noMenu = (e: Event) => e.preventDefault();
     const mark = () => (dirty = true);
