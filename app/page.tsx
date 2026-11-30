@@ -17,14 +17,6 @@ const tools = [
       "Paste a YouTube link, loop any A/B section, slow it down, and practice along with a beat grid and metronome.",
     status: "Available",
   },
-  // Fretboard Trainer is switched off for now. To bring it back, uncomment this and rename app/_fretboard to app/fretboard.
-  // {
-  //   href: "/fretboard",
-  //   title: "Fretboard Trainer",
-  //   blurb:
-  //     "Get a note, find it on the neck. Restrict practice to any string range, force a single string, or narrow the fret range.",
-  //   status: "Available",
-  // },
   {
     href: "/composer",
     title: "Composer",

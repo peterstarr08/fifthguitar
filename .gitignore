@@ -40,6 +40,8 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 
-# local tool settings
+# local notes and tool settings
+CLAUDE.md
+AGENTS.md
 .claude/
 .vercel

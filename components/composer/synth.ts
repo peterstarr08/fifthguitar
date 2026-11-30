@@ -80,9 +80,6 @@ export const PATCHES: Record<string, Patch> = {
     amp: { a: 0.002, d: 0.22, s: 0, r: 0.12 }, fenv: { a: 0.002, d: 0.2, s: 0, r: 0.1 },
   }),
   // -- riff leads: dry, fast, punchy, built to cut through a mix (no FX; add space in the mixer if wanted)
-  // Fitted to the keyboard part of the "How To Make A Riff" clip (spectrum / envelope measurements of its first 25 s; approximate, by numbers not by ear):
-  // chords = dark, odd-harmonic-only (3rd harmonic ~ -27 dB), 16th-note stabs that decay to ~50% in 100 ms, with a resonant ~1.1 kHz peak on each hit;
-  // melody = two square voices ~30 cents apart, odd harmonics strong (3rd -10 dB, 5th -7 dB), clean and dry.
   "Goose Chords": patch({
     layers: [L("square", 2, 10), L("triangle", 1, 0, 0.35), L("sawtooth", 1, 0, 0.12)],
     filter: { type: "lowpass", cutoff: 560, res: 2.4, env: 1.7, keytrack: 0.25 },

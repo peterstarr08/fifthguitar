@@ -115,8 +115,7 @@ select {
 }
 
 /* ---- Shared chrome for feature pages (header, control rows) ----
-   Used by every route under app/<feature>/, not just one. See CLAUDE.md
-   "Adding a new feature" before changing these. */
+   Used by every feature page, not just one. */
 .feature-page {
   max-width: 980px;
   margin: 0 auto;
