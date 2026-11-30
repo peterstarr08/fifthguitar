@@ -59,11 +59,3 @@ npm run dev
 Then open <http://localhost:3000>. On Windows you can also double-click `start.bat`.
 
 📱 To try it on a phone, connect it to the same Wi-Fi and open the `Network` address that the terminal prints.
-
-## 🚀 Put it online with GitHub Pages
-
-1. Create a **public** repository on GitHub and push this code to it.
-2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. Open the **Actions** tab. If the first run failed because step 2 was not done yet, run it again.
-
-The site will be at <https://peterstarr08.github.io/fifthguitar/>. Every push to `master` or `main` updates it.
