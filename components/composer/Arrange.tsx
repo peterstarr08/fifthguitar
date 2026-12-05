@@ -10,6 +10,8 @@ import { GUTTER, barTicks, beatTicks, clipTps, fadeCurve, gridTicks, newId, srcL
 import type { Store } from "./store";
 
 const RULER = 22;
+/** room to scroll past the last track */
+const END_PAD = 48;
 const LANE_MIN = 34;
 const LANE_MAX = 140;
 const EDGE = 7;
@@ -82,8 +84,13 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
     const snap = (t: number, off: boolean) => (store.snap && !off ? Math.round(t / gridT()) * gridT() : Math.round(t));
     const laneTop = (i: number) => RULER + i * lane - scrollY;
     // the track list on the left mirrors the lanes: tell it the lane height / scroll whenever they change
-    const syncList = () => store.view.laneSync?.(scrollY, lane);
-    const maxScroll = () => Math.max(0, store.project.tracks.length * lane - (H - RULER));
+    let listH = Infinity; // visible height of the track list
+    const syncList = () => {
+      listH = store.view.laneSync?.(scrollY, lane) || Infinity;
+    };
+    // the list can be shorter than the lanes (the Add track button sits under it; on narrow screens it is a strip above them),
+    // so scroll far enough for whichever is shorter to reach the last track
+    const maxScroll = () => Math.max(0, store.project.tracks.length * lane + END_PAD - Math.min(H - RULER, listH));
 
     // Setting cv.width / height clears the canvas and ResizeObserver runs just before paint, so repaint here (not on the
     // next rAF) or the browser shows one blank frame; skip entirely when the size didn't change.

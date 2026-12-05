@@ -9,6 +9,8 @@ export interface MenuItem {
   onClick?: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** a colour swatch before the label */
+  swatch?: string;
   /** a divider line (all other fields ignored) */
   sep?: boolean;
   /** shows a tick (a toggle that is currently on) */
@@ -66,7 +68,10 @@ export default function ContextMenu({ x, y, items, onClose }: { x: number; y: nu
             }}
           >
             <span className="cp-ctx-tick">{it.on ? "✓" : ""}</span>
-            <span className="cp-ctx-label">{it.label}</span>
+            <span className="cp-ctx-label">
+              {it.swatch && <span className="cp-ctx-swatch" style={{ background: it.swatch }} />}
+              {it.label}
+            </span>
             {it.hint && <span className="cp-ctx-hint">{it.hint}</span>}
             {it.sub && <span className="cp-ctx-hint">▸</span>}
           </button>

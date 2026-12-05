@@ -13,7 +13,7 @@ import FxPanel from "./FxPanel";
 import { chainOf } from "./fxchain";
 import ItemPanel from "./ItemPanel";
 import { PRESETS } from "./instruments";
-import { GRIDS, NOTE_LENGTHS, PPQ, barTicks, gridTicks, lengthLabel, totalTicks, type Source, type Track, type TrackKind } from "./model";
+import { TRACK_COLORS, GRIDS, NOTE_LENGTHS, PPQ, barTicks, gridTicks, lengthLabel, totalTicks, type Source, type Track, type TrackKind } from "./model";
 import RollCanvas from "./RollCanvas";
 import Arrange from "./Arrange";
 import SynthEditor from "./SynthEditor";
@@ -27,6 +27,7 @@ import { kindIcon } from "./track";
 import { Store } from "./store";
 import NumField from "./NumField";
 import Showcase from "./Showcase";
+import VideoDialog from "./VideoDialog";
 import SongPanel from "./SongPanel";
 import ChordPanel from "./ChordPanel";
 import DrumPanel from "./DrumPanel";
@@ -139,6 +140,17 @@ export default function Composer() {
   const openEditor = useCallback(() => setEdOpen(true), [setEdOpen]);
   const [dockTab, setDockTab] = useState("vel");
   const [show, setShow] = useState(false);
+  /** the video export dialog: null = closed, else the playhead tick it was opened at */
+  const [video, setVideo] = useState<number | null>(null);
+  const videoRef = useRef(false);
+  const closeVideo = useCallback(() => setVideo(null), []);
+  const openVideo = () => {
+    engineRef.current?.stop();
+    setVideo(engineRef.current?.tick() ?? 0);
+  };
+  useEffect(() => {
+    videoRef.current = video !== null;
+  }, [video]);
   const [addOpen, setAddOpen] = useState(false);
   const [renaming, setRenaming] = useState<number | null>(null);
   const addRef = useRef<HTMLDivElement>(null);
@@ -252,6 +264,7 @@ export default function Composer() {
       el.style.transform = `translateY(${-sy}px)`;
       el.style.setProperty("--lane", `${lane}px`);
       el.dataset.size = lane < 46 ? "s" : lane < 58 ? "m" : "l";
+      return el.parentElement?.clientHeight;
     };
     store.setLaneSync(sync);
     sync(0, 64);
@@ -337,7 +350,7 @@ export default function Composer() {
       if (el.tagName === "SELECT" && e.key !== "Escape") return;
       if (el.matches("input[type=range]") && e.key.startsWith("Arrow")) return; // the slider owns its arrows
       const eng = engineRef.current;
-      if (!eng) return;
+      if (!eng || videoRef.current) return; // the video dialog is modal: no editing or transport behind it
       if (showRef.current) {
         // while the show-off player is up, only transport keys do anything
         if (e.key === " ") {
@@ -578,6 +591,7 @@ export default function Composer() {
     }
   };
   const onDrop = (e: DragEvent) => {
+    if (videoRef.current) return e.preventDefault(); // don't swap the project under an export
     e.preventDefault();
     void handleFiles([...e.dataTransfer.files]);
   };
@@ -598,6 +612,7 @@ export default function Composer() {
       ...pre,
       ...(hasPre ? [{ sep: true }] : []),
       { label: "Rename", onClick: () => setRenaming(t.id) },
+      { label: "Colour", sub: TRACK_COLORS.map(([label, hex]) => ({ label, swatch: hex, on: t.color === hex, onClick: () => store.setTrack(t.id, { color: hex }, "mixer") })) },
       { label: "Duplicate track", hint: t.clips?.length ? "shares the audio" : undefined, onClick: () => store.duplicateTrack(t.id) },
       { sep: true },
       { label: "Mute", on: t.mute, onClick: () => upd("mixer", () => (t.mute = !t.mute)) },
@@ -639,7 +654,10 @@ export default function Composer() {
       <div key={t.id} data-id={t.id} className={`cp-track${t.id === store.activeTrack ? " active" : ""}${t.mute ? " muted" : ""}${reorder?.id === t.id ? " dragging" : ""}${reorder && reorder.id !== t.id && reorder.to === i ? (p.tracks.findIndex((x) => x.id === reorder.id) < i ? " drop-after" : " drop-before") : ""}`} style={{ ["--c" as string]: t.color }} onPointerDown={select} onContextMenu={(e) => { e.preventDefault(); store.setActive(t.id); openTrackMenu(e.clientX, e.clientY, t.id, []); }}>
         <div className="cp-track-head">
           <span className="cp-grip" role="button" aria-label={`Drag to reorder ${t.name}`} title="Drag up or down to reorder tracks" onPointerDown={(e) => startReorder(e, t.id)}><Icon name="grip" size={12} /></span>
-          <span className="cp-num mono">{i + 1}</span>
+          <label className="cp-num mono" title="Track colour">
+            {i + 1}
+            <input type="color" list="cp-track-colors" value={t.color} aria-label={`Colour of ${t.name}`} onChange={(e) => store.setTrack(t.id, { color: e.target.value }, "mixer")} />
+          </label>
           {renaming === t.id ? (
             <input
               type="text"
@@ -762,7 +780,8 @@ export default function Composer() {
           items={[
             { label: "MusicXML file only", icon: "save", onClick: () => downloadScore(store), title: "Just the notes and settings, no audio" },
             { label: "MIDI file (.mid)", icon: "download", onClick: () => downloadMidi(store) },
-            { label: "Audio mix (.wav)", icon: "download", onClick: () => { const e = engineRef.current; if (e) bounceWav(store, e); }, title: "Plays the project once, in real time, and saves the mix as a 16-bit stereo WAV" },
+            { label: "Audio mix (.wav)", icon: "download", onClick: () => { const e = engineRef.current; if (e) bounceWav(store, e); }, title: "Renders the mix and saves it as a 16-bit stereo WAV" },
+            { label: "Video of the show-off view…", icon: "present", onClick: openVideo, title: "A video file with the sound: vertical for phones, landscape for YouTube, any range of bars or time" },
             { label: "Project folder / zip… (Save as)", icon: "open", divider: true, onClick: () => void saveProjectFolder(store, true).catch(fail), title: "Notes, the original song and the stems, in a folder you pick" },
           ]}
         />
@@ -919,6 +938,11 @@ export default function Composer() {
         <aside className="cp-tracks" aria-label="Tracks" onWheel={(e) => store.view.scrollLanes?.(e.deltaY)}>
           <div className="cp-side-head">Tracks</div>
           <div className="cp-track-viewport">
+            <datalist id="cp-track-colors">
+              {TRACK_COLORS.map(([name, hex]) => (
+                <option key={hex} value={hex} label={name} />
+              ))}
+            </datalist>
             <div className="cp-track-list" ref={listRef}>
               {p.tracks.map(trackRow)}
             </div>
@@ -1084,7 +1108,8 @@ export default function Composer() {
 
       {/* portalled to <body> so none of the Composer's compact control styles leak into the player */}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
-      {show && createPortal(<Showcase store={store} engineRef={engineRef} onExit={exitShow} />, document.body)}
+      {show && createPortal(<Showcase store={store} engineRef={engineRef} onExit={exitShow} onExport={() => { exitShow(); openVideo(); }} />, document.body)}
+      {video !== null && <VideoDialog store={store} engineRef={engineRef} head={video} onClose={closeVideo} />}
 
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} title="Composer shortcuts">
         <table className="cp-keys">

@@ -500,6 +500,19 @@ export function gridFor(ticks: number): number {
 export const gridTicks = (p: Project, div: number) => (div === 0 ? barTicks(p) : PPQ / div);
 
 export const COLORS = ["#6ee7c2", "#ff9470", "#8ab4ff", "#f2c14e", "#c79bff", "#ff7fa8"];
+/** Colours offered for a track (new tracks cycle through COLORS, the first six). Any #rrggbb works. */
+export const TRACK_COLORS: [name: string, hex: string][] = [
+  ["Mint", COLORS[0]],
+  ["Coral", COLORS[1]],
+  ["Blue", COLORS[2]],
+  ["Amber", COLORS[3]],
+  ["Violet", COLORS[4]],
+  ["Pink", COLORS[5]],
+  ["Red", "#ff5d5d"],
+  ["Lime", "#a8e063"],
+  ["Cyan", "#4fd6e8"],
+  ["White", "#e4e7ee"],
+];
 
 let nextId = 1;
 export const newId = () => nextId++;

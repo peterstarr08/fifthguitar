@@ -62,6 +62,11 @@ function isSlideTarget(n: Note[], i: number) {
 }
 
 const DUCK_RELEASE = 0.25; // seconds for a ducked track to come back up after a kick
+const RENDER_PRE = 0.05; // silence before the first note of an offline render (cut off again)
+const RENDER_STEP = 0.5; // an offline render pauses this often (audio seconds) to get its next notes
+const RENDER_AHEAD = RENDER_STEP + 0.25; // how far past each pause notes are created
+/** An offline render is running: Tone's global context is not the live one, so the live engine must not create nodes. */
+let rendering = false;
 
 /**
  * Audio engine. Owns Tone nodes (one channel strip + voice per track) and a look-ahead scheduler
@@ -69,6 +74,10 @@ const DUCK_RELEASE = 0.25; // seconds for a ducked track to come back up after a
  * project is read live each pump; there is no event queue to rebuild after an edit.
  */
 export class Engine {
+  /** the context this engine's nodes live in (the live one, or an offline render's) */
+  private ctx = Tone.getContext();
+  /** voices, effect chains and samples still being built (a render waits for them) */
+  private pending = new Set<Promise<unknown>>();
   private strips = new Map<number, Strip>();
   private limiter = new Tone.Limiter(-1).toDestination();
   /** Everything feeds this (master fader), then the limiter. */
@@ -98,8 +107,13 @@ export class Engine {
   anchorVersion = 0;
   private off: () => void;
 
-  constructor(private store: Store) {
-    this.off = store.onChange((kind) => {
+  /** `offline`: a throwaway copy used by `render`; it neither follows the store nor reports back to it. */
+  constructor(
+    private store: Store,
+    private offline = false,
+  ) {
+    this.off = offline ? () => {} : store.onChange((kind) => {
+      if (rendering) return; // render() re-syncs when it is done
       if (kind === "mixer" || kind === "preset" || kind === "project") this.sync();
       if (kind === "project" && this.store.playing && this.store.project.tempo !== this.anchorTempo) this.reanchor(this.tick());
       else if (kind === "project" && this.store.playing && this.clipsChanged()) this.reanchor(this.tick());
@@ -109,6 +123,16 @@ export class Engine {
     this.revBus.connect(this.revRet);
     this.delBus.connect(this.delRet);
     this.sync();
+  }
+
+  private await(work: Promise<unknown>) {
+    this.pending.add(work);
+    const done = () => this.pending.delete(work);
+    work.then(done, done);
+  }
+
+  private async built() {
+    while (this.pending.size) await Promise.all(this.pending);
   }
 
   /** Meter reading in dB for a track (-Infinity = silent / unknown). */
@@ -186,7 +210,7 @@ export class Engine {
         continue;
       }
       const key = `${t.kind}/${t.preset}/${t.kit ?? ""}`;
-      if (s.key !== key) this.load(t, s, key);
+      if (s.key !== key) this.await(this.load(t, s, key));
       else if (s.voice?.setDry && !!s.dry !== !!t.dry) {
         s.dry = !!t.dry;
         s.voice.setDry(s.dry);
@@ -209,7 +233,7 @@ export class Engine {
         const sig = JSON.stringify(t.drumSamples ?? {});
         if (sig !== s.sampSig) {
           s.sampSig = sig;
-          s.voice.setDrumSamples(t.drumSamples ?? {});
+          this.await(Promise.resolve(s.voice.setDrumSamples(t.drumSamples ?? {})));
         }
       }
       if (s.key === key && s.voice?.setPatch) {
@@ -251,7 +275,7 @@ export class Engine {
     const sig = active.map((d) => `${d.id}:${d.type}`).join("|");
     if (sig !== s.chainSig) {
       s.chainSig = sig;
-      void this.rebuildChain(s, active);
+      this.await(this.rebuildChain(s, active));
       return;
     }
     for (const b of s.chain) {
@@ -411,7 +435,7 @@ export class Engine {
         const rate = proj.tempo / source.bpm;
         const tps = ticksPerSec(source);
         const endTick = c.tick + c.len * tps;
-        if (endTick <= tick || c.len <= 0.001) continue;
+        if (endTick <= tick || c.len <= 0.001 || (this.until !== null && c.tick >= this.until)) continue;
         const into = Math.max(0, (tick - c.tick) / tps); // source seconds already played when we join
         const delay = Math.max(0, (c.tick - tick) * secPerTick);
         const left = c.len - into; // source seconds still to play
@@ -446,7 +470,9 @@ export class Engine {
           ramp(t0 + (from - into) / rate, (c.len - from) / rate, (from - (c.len - fo)) / fo, outShape, true);
         }
         p.start(t0, c.off + into);
-        p.stop(t1 + 0.02);
+        const cut = this.until === null ? Infinity : at + (this.until - tick) * secPerTick; // a rendered excerpt ends here
+        if (cut < t1 && p instanceof Tone.Player) p.fadeOut = 0.02;
+        p.stop(Math.min(t1 + 0.02, cut));
         this.songs.set(`${t.id}:${c.id}`, { p, g });
       }
     }
@@ -460,8 +486,10 @@ export class Engine {
   private async load(t: Track, s: Strip, key: string) {
     s.key = key;
     const token = ++s.token;
-    this.store.loading.add(t.id);
-    this.store.emit("project");
+    if (!this.offline) {
+      this.store.loading.add(t.id);
+      this.store.emit("project");
+    }
     const old = s.voice;
     s.voice = null;
     old?.dispose();
@@ -477,7 +505,7 @@ export class Engine {
       s.dry = !!t.dry;
       if (s.dry) v.setDry?.(true);
     } finally {
-      if (token === s.token) {
+      if (token === s.token && !this.offline) {
         this.store.loading.delete(t.id);
         this.store.emit("project");
       }
@@ -491,22 +519,22 @@ export class Engine {
 
   /** Browsers need a user gesture before audio runs; call from pointer/key handlers. */
   unlock() {
-    return Tone.start();
+    return rendering ? Promise.resolve() : Tone.start();
   }
 
   /** Start a note on a track and hold it until the returned function is called (keyboard player). Voices that can't hold play a short note. */
   noteOn(trackId: number, pitch: number, vel = 100): () => void {
     const v = this.strips.get(trackId)?.voice;
-    if (!v || Tone.getContext().state !== "running") return () => {};
+    if (!v || rendering || this.ctx.state !== "running") return () => {};
     if (v.hold) return v.hold(pitch, vel);
-    v.trigger(pitch, 0.4, vel, Tone.getContext().currentTime + 0.005);
+    v.trigger(pitch, 0.4, vel, this.now() + 0.005);
     return () => {};
   }
 
   preview(trackId: number, pitch: number, vel = 100) {
     const v = this.strips.get(trackId)?.voice;
-    if (!v || Tone.getContext().state !== "running") return;
-    v.trigger(pitch, 0.25, vel, Tone.getContext().currentTime + 0.01);
+    if (!v || rendering || this.ctx.state !== "running") return;
+    v.trigger(pitch, 0.25, vel, this.now() + 0.01);
   }
 
   // ---- transport ----
@@ -515,7 +543,7 @@ export class Engine {
     return 60 / (this.store.project.tempo * PPQ); // seconds per tick
   }
   private now() {
-    return Tone.getContext().currentTime;
+    return this.ctx.currentTime;
   }
 
   /** Current playhead in ticks (sample-accurate while playing). */
@@ -545,7 +573,7 @@ export class Engine {
   }
 
   async play() {
-    if (this.store.playing) return;
+    if (this.store.playing || rendering) return;
     await this.unlock();
     const end = totalTicks(this.store.project);
     const { lo, hi } = this.bounds();
@@ -576,84 +604,100 @@ export class Engine {
     this.store.emit("project");
   }
 
-  /** Extra seconds the transport keeps running past the end (a bounce uses it so reverb / delay tails are not cut). */
-  private tailSec = 0;
+  /** In an offline render: the tick where the music ends (no note or clip sounds past it). */
+  private until: number | null = null;
 
   /**
-   * Bounce the whole project to a stereo buffer by playing it once from the start through the master chain and capturing the
-   * limiter's output (real time, so what you hear is exactly what you get). Resolves with the PCM; `cancelled()` aborts.
+   * Render the project (or the ticks `from`..`to`) to stereo PCM, offline: a second copy of this engine is built in an
+   * OfflineAudioContext and the browser computes the result. Nothing plays and the audio clock waits for us, so a busy page
+   * can't affect the sound. The render pauses every RENDER_STEP so notes are created just before they sound (thousands of
+   * nodes created up front are all processed for the whole piece: many times slower). Sample 0 is tick `from`; `tail`
+   * seconds follow `to` so reverb / delay ring out. Tone's global context is the offline one meanwhile, so the live engine
+   * holds still until it is done. Resolves with null if `cancelled()`.
    */
-  async bounce(onProgress: (pct: number) => void, cancelled: () => boolean): Promise<{ left: Float32Array; right: Float32Array; sampleRate: number } | null> {
-    await this.unlock();
-    this.stop(0);
-    const ctx = Tone.getContext();
-    const raw = ctx.rawContext as AudioContext;
-    const end = totalTicks(this.store.project);
-    const loop = this.store.loop;
-    // Tone's context is a compatibility wrapper without ScriptProcessor, so the master is captured with a tiny AudioWorklet
-    const code = "class R extends AudioWorkletProcessor{process(i){const x=i[0];if(x&&x.length)this.port.postMessage([x[0].slice(),(x[1]||x[0]).slice()]);return true}}registerProcessor('fg-rec',R)";
-    const url = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
+  async render(
+    opts: { from?: number; to?: number; tail?: number; onProgress?: (pct: number) => void; cancelled?: () => boolean } = {},
+  ): Promise<{ left: Float32Array; right: Float32Array; sampleRate: number } | null> {
+    if (rendering) throw new Error("a render is already running");
+    this.stop();
+    const total = totalTicks(this.store.project);
+    const to = Math.max(1, Math.min(total, opts.to ?? total));
+    const from = Math.max(0, Math.min(to - 1, opts.from ?? 0));
+    const seconds = (to - from) * this.spt + (opts.tail ?? 2.5);
+    const live = Tone.getContext();
+    const rate = live.sampleRate;
+    const length = Math.round(seconds * rate);
+    const skip = Math.round(RENDER_PRE * rate);
+    // the browser's own context, not Tone's wrapped one: the wrapper only wires up nodes that exist when rendering starts
+    const native = new OfflineAudioContext(2, skip + length, rate);
+    const context = new Tone.OfflineContext(native);
+    rendering = true;
+    let copy: Engine | null = null;
     try {
-      await ctx.addAudioWorkletModule(url);
+      await this.built(); // nothing of ours may still be creating nodes when the global context changes
+      Tone.setContext(context);
+      copy = new Engine(this.store, true);
+      await copy.settle();
+      const engine = copy;
+      // Tone's own offline clock only runs all at once, so it is stepped here along with the render
+      const clock = context as unknown as { _currentTime: number; emit: (event: "tick") => void };
+      let failed: unknown;
+      /** create what sounds before `time` + RENDER_AHEAD, then let Tone's timers (synth voices, grains) catch up */
+      const feed = (time: number) => {
+        if (failed || opts.cancelled?.()) return; // nothing more to play: the rest renders quickly
+        try {
+          engine.scheduleUpTo(time + RENDER_AHEAD);
+          while (clock._currentTime < time + RENDER_AHEAD) {
+            clock.emit("tick");
+            clock._currentTime += 128 / rate;
+          }
+          opts.onProgress?.(Math.min(1, time / seconds));
+        } catch (e) {
+          failed = e;
+        }
+      };
+      engine.start(from, to);
+      feed(0);
+      for (let t = RENDER_STEP; t < (skip + length) / rate - 0.01; t += RENDER_STEP)
+        void native.suspend(t).then(() => {
+          feed(t);
+          return native.resume();
+        });
+      const out = await native.startRendering();
+      if (failed) throw failed;
+      if (opts.cancelled?.()) return null;
+      const take = (c: number) => out.getChannelData(c).slice(skip, skip + length);
+      return { left: take(0), right: take(1), sampleRate: rate };
     } finally {
-      URL.revokeObjectURL(url);
+      copy?.dispose();
+      Tone.setContext(live);
+      rendering = false;
+      this.sync(); // whatever changed in the project meanwhile
     }
-    this.store.loop = false;
-    this.tailSec = 2.5;
-    const proc = ctx.createAudioWorkletNode("fg-rec", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" });
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    const L: Float32Array[] = [];
-    const R: Float32Array[] = [];
-    let live = false;
-    proc.port.onmessage = (e: MessageEvent<[Float32Array, Float32Array]>) => {
-      if (!live) return;
-      L.push(e.data[0]);
-      R.push(e.data[1]);
-    };
-    this.limiter.connect(proc as unknown as Tone.InputNode);
-    proc.connect(mute);
-    mute.connect(raw.destination);
-    try {
-      this.seek(0);
-      live = true;
-      await this.play();
-      const total = end * this.spt + this.tailSec;
-      while (this.store.playing) {
-        if (cancelled()) break;
-        onProgress(Math.min(1, this.posTickSeconds() / total));
-        await new Promise((r) => setTimeout(r, 120));
-      }
-    } finally {
-      live = false;
-      this.tailSec = 0;
-      this.store.loop = loop;
-      if (this.store.playing) this.stop(0);
-      proc.port.onmessage = null;
-      try {
-        this.limiter.disconnect(proc as unknown as Tone.InputNode);
-      } catch {
-        /* already gone */
-      }
-      proc.disconnect();
-      mute.disconnect();
-      this.store.emit("project");
-    }
-    if (cancelled()) return null;
-    const n = L.reduce((a, c) => a + c.length, 0);
-    const left = new Float32Array(n);
-    const right = new Float32Array(n);
-    let o = 0;
-    for (let i = 0; i < L.length; i++) {
-      left.set(L[i], o);
-      right.set(R[i], o);
-      o += L[i].length;
-    }
-    return { left, right, sampleRate: raw.sampleRate };
   }
-  /** Seconds since the transport was anchored (bounce progress). */
-  private posTickSeconds() {
-    return Math.max(0, this.now() - this.anchorCtx);
+
+  /** Offline copy: wait for voices, effects and impulse responses; the second pass applies pads, tweaks and samples to the loaded voices. */
+  private async settle() {
+    await this.built();
+    this.sync();
+    await this.built();
+    await this.revBus.ready;
+  }
+
+  /** Offline copy: anchor tick `from` just after the start and put the audio clips on the timeline. */
+  private start(from: number, to: number) {
+    this.until = to;
+    this.anchorTick = this.scheduled = from;
+    this.anchorCtx = RENDER_PRE;
+    this.startSongs(from, RENDER_PRE);
+  }
+
+  /** Offline copy: schedule the notes that sound before audio time `time`. */
+  private scheduleUpTo(time: number) {
+    const to = Math.min(this.until!, this.anchorTick + (time - this.anchorCtx) / this.spt);
+    if (to <= this.scheduled) return;
+    this.range(this.scheduled, to);
+    this.scheduled = to;
   }
 
   toggle() {
@@ -692,7 +736,7 @@ export class Engine {
       this.range(this.scheduled, end);
       if (!this.store.loop) {
         this.scheduled = end;
-        if (this.now() >= this.anchorCtx + (end - this.anchorTick) * this.spt + this.tailSec) this.stop(this.store.playFrom === "marker" ? this.editTick : 0);
+        if (this.now() >= this.anchorCtx + (end - this.anchorTick) * this.spt) this.stop(this.store.playFrom === "marker" ? this.editTick : 0);
         return;
       }
       // wrap to the start; shift the anchor so tick 0 lines up with the loop point in audio time
@@ -729,7 +773,8 @@ export class Engine {
         const owner = t.items ? ownerOf(t.items, note) : undefined;
         if (owner && note.tick >= owner.tick + owner.len) continue; // in the silent tail of a trimmed item: kept, not played
         const vel = owner ? Math.max(1, Math.min(127, Math.round(note.vel * itemFactor(owner, note.tick)))) : note.vel;
-        const dur = owner ? Math.max(1, Math.min(note.dur, owner.tick + owner.len - note.tick)) : note.dur;
+        const held = owner ? Math.max(1, Math.min(note.dur, owner.tick + owner.len - note.tick)) : note.dur;
+        const dur = this.until === null ? held : Math.max(1, Math.min(held, this.until - note.tick));
         if (t.kind === "drums") {
           if (note.pitch === 36 && !strip.channel.mute) kicks.push(time(note.tick));
           voice.trigger(note.pitch, dur * spt, vel, time(note.tick));
@@ -780,7 +825,7 @@ export class Engine {
             const tick = n.tick + k * s;
             if (tick < from || tick >= to || tick >= it.tick + it.len) continue;
             const vel = Math.max(1, Math.min(127, Math.round(n.vel * itemFactor(it, tick))));
-            const dur = Math.max(1, Math.min(n.dur, it.tick + it.len - tick));
+            const dur = Math.max(1, Math.min(n.dur, it.tick + it.len - tick, (this.until ?? Infinity) - tick));
             if (t.kind === "drums") {
               if (n.pitch === 36 && !strip.channel.mute) kicks.push(time(tick));
               voice.trigger(n.pitch, dur * spt, vel, time(tick));
@@ -808,7 +853,7 @@ export class Engine {
         }
       }
     }
-    if (this.store.metronome) {
+    if (this.store.metronome && !this.offline) {
       const bt = beatTicks(p);
       const bar = barTicks(p);
       for (let tk = Math.ceil(from / bt) * bt; tk < to; tk += bt) {

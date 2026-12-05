@@ -249,6 +249,8 @@ interface Playing {
   stop: (at: number) => void;
   /** Let go: the amp / filter envelopes enter their release stage at `at`. */
   release: (at: number) => void;
+  /** audio time at which the voice is silent for good */
+  end: number;
 }
 
 let noiseBuf: AudioBuffer | null = null;
@@ -329,6 +331,8 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
     const tEnd = t0 + Math.max(dur, p.amp.a + 0.005, 0.03);
     const tStop = tEnd + p.amp.r * 2 + 0.1;
 
+    // forget voices that are over by then (an offline render schedules everything before any of them can report ending)
+    for (let i = active.length - 1; i >= 0; i--) if (active[i].end <= t0) active.splice(i, 1);
     // steal the oldest voice if the polyphony budget is exhausted
     while (active.length >= MAX_VOICES) active.shift()?.stop(t0);
 
@@ -399,6 +403,7 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
     if (p.lfo.filter > 0) lfoFilt.connect(filt.detune);
 
     const me: Playing = {
+      end: tStop,
       release: (at) => {
         try {
           const a = Math.max(at, ctx.currentTime);

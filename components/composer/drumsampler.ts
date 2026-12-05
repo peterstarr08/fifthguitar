@@ -63,7 +63,7 @@ export interface DrumSamplerVoice {
   hold(pitch: number, vel: number): () => void;
   setDrums(d: Record<number, DrumTweak>): void;
   setPads(pads: Pad[]): void;
-  setDrumSamples(m: Record<number, DrumSampleRef>): void;
+  setDrumSamples(m: Record<number, DrumSampleRef>): void | Promise<unknown>;
   silence(): void;
   dispose(): void;
 }
@@ -169,16 +169,16 @@ export async function loadDrumKit(kit: string, out: Tone.ToneAudioNode): Promise
       if (next === sig) return;
       sig = next;
       custom.clear();
-      for (const [p, ref] of Object.entries(m)) {
-        void getAudio(ref.key)
+      return Promise.all(Object.entries(m).map(([p, ref]) =>
+        getAudio(ref.key)
           .then(async (blob) => {
             if (!blob || sig !== next) return;
             custom.set(Number(p), await ctx.decodeAudioData(await blob.arrayBuffer()));
           })
           .catch(() => {
             /* a missing or undecodable file leaves the kit's own sample */
-          });
-      }
+          }),
+      ));
     },
     silence: () => {
       const now = ctx.currentTime;

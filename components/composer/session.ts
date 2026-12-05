@@ -1,4 +1,5 @@
 import { audioData, decode, sha1 } from "./audio";
+import type { Engine } from "./engine";
 import { GP_RE, parseGuitarPro } from "./gp";
 import { exportMidi } from "./midi";
 import { splitIntoStems } from "./stems";
@@ -196,7 +197,11 @@ function wavBytes(left: Float32Array, right: Float32Array, rate: number): Uint8A
   v.setUint16(34, 16, true);
   str(36, "data");
   v.setUint32(40, n * 4, true);
-  const q = (x: number) => Math.round(Math.max(-1, Math.min(1, x)) * 32767);
+  // the limiter lets sharp peaks through: turn the whole file down rather than chop them (that is audible as crackle)
+  let peak = 0;
+  for (const ch of [left, right]) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(ch[i]));
+  const gain = peak > 0.99 ? 0.99 / peak : 1;
+  const q = (x: number) => Math.round(Math.max(-1, Math.min(1, x * gain)) * 32767);
   for (let i = 0; i < n; i++) {
     v.setInt16(44 + i * 4, q(left[i]), true);
     v.setInt16(46 + i * 4, q(right[i]), true);
@@ -204,14 +209,14 @@ function wavBytes(left: Float32Array, right: Float32Array, rate: number): Uint8A
   return new Uint8Array(buf);
 }
 
-/** Bounce the project to a WAV file: plays it once in real time through the master and saves what came out. */
-export function bounceWav(store: Store, eng: { bounce: (p: (pct: number) => void, c: () => boolean) => Promise<{ left: Float32Array; right: Float32Array; sampleRate: number } | null> }) {
+/** Bounce the project to a WAV file: renders the mix offline (nothing plays) and saves it. */
+export function bounceWav(store: Store, eng: Pick<Engine, "render">) {
   if (store.job) return void store.toast("Another task is already running.");
   let cancel = false;
-  store.setJob({ kind: "bounce", trackId: store.activeTrack, title: "Bouncing to WAV", text: "Recording the mix in real time…", pct: 0, cancel: () => (cancel = true) });
+  store.setJob({ kind: "bounce", trackId: store.activeTrack, title: "Bouncing to WAV", text: "Rendering the mix…", cancel: () => (cancel = true) });
   void (async () => {
     try {
-      const out = await eng.bounce((pct) => store.updateJob({ pct }), () => cancel);
+      const out = await eng.render({ cancelled: () => cancel, onProgress: (pct) => store.updateJob({ pct }) });
       if (!out) return void store.toast("Bounce cancelled");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([wavBytes(out.left, out.right, out.sampleRate)], { type: "audio/wav" }));

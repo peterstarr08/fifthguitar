@@ -15,6 +15,7 @@
   "dependencies": {
     "@coderline/alphatab": "^1.8.4",
     "fflate": "^0.8.3",
+    "mediabunny": "^1.66.5",
     "next": "16.3.6",
     "onnxruntime-web": "^1.30.0",
     "react": "19.2.8",

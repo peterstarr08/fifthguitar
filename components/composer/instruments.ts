@@ -22,7 +22,7 @@ export interface Voice {
   /** Drum voices: the rack's note -> sound pads. */
   setPads?(pads: Pad[]): void;
   /** Sampled drum kits: replace single drums with the user's own files (key = drum pitch). */
-  setDrumSamples?(m: Record<number, DrumSampleRef>): void;
+  setDrumSamples?(m: Record<number, DrumSampleRef>): void | Promise<unknown>;
   /** Cut anything still sounding (used on stop). */
   silence(): void;
   dispose(): void;

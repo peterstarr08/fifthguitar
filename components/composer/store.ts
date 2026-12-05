@@ -12,7 +12,7 @@ export type ChangeKind = "notes" | "mixer" | "preset" | "project" | "job";
 
 /** A long-running background task (currently only stem splitting). Lives in the store, not a panel, so switching tracks or tabs can't lose it. */
 export interface Job {
-  kind: "stems" | "bounce";
+  kind: "stems" | "bounce" | "video";
   trackId: number;
   title: string;
   text: string;
@@ -63,7 +63,7 @@ export class Store {
   lock = false; // snap drawn / moved notes to the project scale
   follow = true;
   /** Horizontal view shared by the roll and the lanes under it (written by the roll each frame). */
-  view: { x: number; ppt: number; scrollTo?: (x: number) => void; zoomH?: (f: number, ax: number) => void; rows?: { zoom: (f: number) => void; fit: () => void }; reveal?: (n: Note) => void; laneSync?: (scrollY: number, lane: number) => void; scrollLanes?: (dy: number) => void } = { x: 0, ppt: 0.12 }; // scrollTo: set by the roll so other views can drive it
+  view: { x: number; ppt: number; scrollTo?: (x: number) => void; zoomH?: (f: number, ax: number) => void; rows?: { zoom: (f: number) => void; fit: () => void }; reveal?: (n: Note) => void; laneSync?: (scrollY: number, lane: number) => number | void; scrollLanes?: (dy: number) => void } = { x: 0, ppt: 0.12 }; // scrollTo: set by the roll so other views can drive it
   drawn = 0; // bumped on every roll repaint so lanes know to follow
   /** Keyboard player: on / off, the octave of the lower row's C, and the pitches currently held (pitch -> how many keys hold it). */
   keys = { on: false, oct: 3 };
@@ -220,7 +220,7 @@ export class Store {
   }
 
   /** Per-track settings the sidebar edits (kept out of components so they can stay prop-immutable). */
-  setTrack(id: number, patch: Partial<Pick<Track, "duck" | "fx" | "preset" | "hidden" | "sendR" | "sendD" | "dry" | "kit" | "vol" | "pan" | "mute" | "solo">>, kind: "mixer" | "preset" = "preset") {
+  setTrack(id: number, patch: Partial<Pick<Track, "duck" | "fx" | "preset" | "hidden" | "sendR" | "sendD" | "dry" | "kit" | "vol" | "pan" | "mute" | "solo" | "color">>, kind: "mixer" | "preset" = "preset") {
     const t = this.project.tracks.find((x) => x.id === id);
     if (!t) return;
     Object.assign(t, patch);
@@ -235,7 +235,8 @@ export class Store {
     this.view.zoomH = fn;
   }
   /** The arrangement tells the track list its lane height / scroll; the list lets the arrangement be scrolled from over it. */
-  setLaneSync(fn: ((scrollY: number, lane: number) => void) | undefined) {
+  /** `fn` returns the visible height of the track list, which limits how far the arrangement has to scroll. */
+  setLaneSync(fn: ((scrollY: number, lane: number) => number | void) | undefined) {
     this.view.laneSync = fn;
   }
   /** Where Play starts: "here" = continue from where the playhead is / was paused; "marker" = from the position last clicked (Stop returns there). */

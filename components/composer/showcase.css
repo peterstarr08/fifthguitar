@@ -178,6 +178,7 @@
 
 /* while it plays and nobody touches anything: only the music (plus a hairline progress bar) */
 .sc:not(.awake) .sc-exit,
+.sc:not(.awake) .sc-theme,
 .sc:not(.awake) .sc-btns,
 .sc:not(.awake) .sc-time,
 .sc:not(.awake) .sc-legend {
@@ -190,6 +191,9 @@
 }
 
 @media (max-width: 700px) {
+  .sc-title {
+    top: 76px; /* clear of the top row of buttons */
+  }
   .sc-controls {
     gap: 10px;
   }
@@ -198,11 +202,57 @@
   }
 }
 
-.sc-mood {
-  display: block;
-  margin-top: 0.7em;
-  font-size: clamp(11px, 1vw, 15px);
-  letter-spacing: 0.32em;
-  text-transform: uppercase;
-  transition: color 2.5s ease;
+/* export, zoom, particle style and theme, left of the exit button */
+.sc-looks {
+  position: absolute;
+  top: 19px;
+  right: 74px;
+  left: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  z-index: 3;
+  pointer-events: none;
+}
+.sc .sc-theme {
+  pointer-events: auto;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 22px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.sc-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #5b7cff, #e05bd0, #ff9a4d);
+}
+.sc-dot[data-theme-id="dark"] {
+  background: #2a2d36;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.sc-dot[data-theme-id="neon"] {
+  background: linear-gradient(135deg, #7a3cff, #ff2fd0);
+}
+.sc-dot[data-theme-id="sunset"] {
+  background: linear-gradient(135deg, #ff4d7a, #ffb347);
+}
+.sc-dot[data-theme-id="ocean"] {
+  background: linear-gradient(135deg, #2457d6, #2fd0d6);
+}
+.sc-dot[data-theme-id="aurora"] {
+  background: linear-gradient(135deg, #3ddc84, #4db8ff);
+}
+
+@media (max-width: 700px) {
+  .sc-theme-name {
+    display: none; /* the colour dot is enough, and the row must not wrap onto the title */
+  }
 }
