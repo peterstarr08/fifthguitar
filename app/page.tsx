@@ -6,7 +6,7 @@ import "./landing.css";
 export const metadata: Metadata = pageMetadata(
   "/",
   "Fifth Guitar: Free Online Practice Tools for Guitarists",
-  "Free browser tools for guitarists: loop and slow down YouTube videos, and write riffs in a piano roll with tab view. No sign-up.",
+  "Free browser tools for guitarists: loop and slow down YouTube videos, and write riffs, and edit guitar tabs and Guitar Pro files. No sign-up.",
 );
 
 const tools = [
@@ -22,6 +22,13 @@ const tools = [
     title: "Composer",
     blurb:
       "A fast piano-roll sketchpad with guitars, synths, bass and drums ready to go. Write riffs and arrangements in seconds.",
+    status: "Available",
+  },
+  {
+    href: "/tabs",
+    title: "Tab Editor",
+    blurb:
+      "Write and play tabs for guitar, bass, drums and keys, with an on-screen keypad for phones. Opens and saves Guitar Pro files.",
     status: "Available",
   },
 ];

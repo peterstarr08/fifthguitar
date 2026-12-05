@@ -37,8 +37,28 @@ Paste a YouTube link, then:
 | 📂 Guitar Pro import | Open `.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx` and `.gp7` files |
 | 💾 Save and export | MusicXML project, MIDI file or WAV audio |
 | ✨ Show off | Full-screen view of your piece, made for recording a video |
+| 🎬 Video export | The Show off picture with sound, as a video: vertical for phones, landscape for YouTube, square and more. Pick the bars or times you want |
 
-Press `?` inside either tool to see its shortcuts.
+## 📄 Tab Editor
+
+**What it is for:** writing, reading and fixing guitar tabs, like in Guitar Pro. It works on phones.
+
+| Feature | Why you would use it |
+| --- | --- |
+| 🔢 Type fret numbers | Write a tab quickly, with standard notation drawn next to it |
+| 📱 On-screen keypad | Fret numbers, piano keys or drum pads, so a phone is enough |
+| 🎸 Techniques | Bends, slides, hammer-ons, vibrato, palm mute, harmonics, tapping, strumming and more |
+| 🎼 Bars | Time signature, key, tempo changes, repeats, endings and sections |
+| 🎚️ Tracks | Guitar, bass, drums, piano and other instruments, each with volume, pan, mute and solo |
+| 🎯 Tunings | Other tunings, 7 and 8 strings, capo |
+| ▶️ Playback | Loop a part, slow it down, play with a metronome |
+| 📂 Open | Guitar Pro 3 to 8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`) and MusicXML |
+| 💾 Save and export | `.gp` (Guitar Pro 7 and 8), MIDI, or print |
+
+It saves only the new `.gp` format. If you open an older file, keep the original too. Some things in a Guitar Pro file
+may not be shown or editable here.
+
+Press `?` inside any tool to see its shortcuts.
 
 ## 📝 Good to know
 
@@ -46,6 +66,7 @@ Press `?` inside either tool to see its shortcuts.
 - ⬇️ Stem splitting downloads about 170 MB the first time. It is slow if your browser cannot use the graphics card.
 - 🗂️ The Composer autosaves in your browser. Use **Save** to keep a file of your own, because clearing browser data deletes the autosave.
 - 💻 The Composer is easiest to use on a computer.
+- 🎧 The Tab Editor also autosaves in your browser. Its instrument sounds are simple.
 
 ## 🛠️ Run it on your computer
 

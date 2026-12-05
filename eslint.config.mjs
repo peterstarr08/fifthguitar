@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // vendored onnxruntime-web files copied by scripts/copy-ort.mjs
     "public/ort/**",
+    // alphaTab's script and font copied by scripts/copy-alphatab.mjs
+    "public/alphatab/**",
   ]),
 ]);
 

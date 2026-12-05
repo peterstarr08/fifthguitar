@@ -1,0 +1,711 @@
+/* The Tab Editor is full screen: bar on top, score in the middle, tracks and keypad below. */
+
+
+.tb {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  font-size: 13px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tb button,
+.tb select {
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 13px;
+  line-height: 1.15;
+  touch-action: manipulation;
+  user-select: none;
+}
+.tb select {
+  border-radius: 6px;
+  max-width: 100%;
+}
+.tb button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tb-spacer {
+  flex: 1;
+}
+
+/* ---- top bar ---- */
+.tb-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  padding-top: max(5px, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.tb-back {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 18px;
+  text-decoration: none;
+  color: var(--dim);
+}
+.tb button.tb-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  width: 190px;
+  background: none;
+  border-color: transparent;
+  padding: 2px 6px;
+  overflow: hidden;
+}
+.tb-title strong,
+.tb-title span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-title span {
+  color: var(--dim);
+  font-size: 11px;
+}
+.tb-transport {
+  display: flex;
+  gap: 4px;
+}
+.tb button.tb-play {
+  min-width: 48px;
+}
+
+/* ---- palette, score, status ---- */
+.tb-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.tb-palette {
+  width: 232px;
+  flex: none;
+  overflow-y: auto;
+  padding: 4px 8px 24px;
+  border-right: 1px solid var(--line);
+}
+.tb h3,
+.help-dialog-body h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  margin: 12px 0 6px;
+}
+.tb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  gap: 4px;
+}
+.tb-grid button {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+/* note symbols from the score font */
+.tb button.tb-music {
+  font-family: "fg-bravura", serif;
+  font-size: 22px;
+  line-height: 1;
+  padding-top: 12px;
+  padding-bottom: 0;
+  height: 38px;
+}
+
+.tb-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.tb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  color: #111;
+  overscroll-behavior: contain;
+  isolation: isolate; /* keeps the cursor overlays (z-index above 1000) under dialogs */
+}
+.tb-page {
+  position: relative;
+  min-height: 100%;
+  padding-bottom: 24px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tb-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1001; /* above alphaTab's playback cursors */
+}
+.tb-overlay > div {
+  position: absolute;
+  border-radius: 3px;
+}
+.tb-curbar {
+  background: rgba(224, 168, 74, 0.1);
+}
+.tb-cursor {
+  border: 2px solid #d9820f;
+  background: rgba(240, 170, 50, 0.25);
+}
+.tb-cursor-column {
+  background: rgba(240, 170, 50, 0.16);
+}
+.tb-selection {
+  background: rgba(60, 120, 220, 0.2);
+}
+.tb-badbar {
+  border-top: 3px solid #d0473c;
+}
+.tb .at-cursor-bar {
+  background: rgba(86, 199, 160, 0.14);
+}
+.tb .at-cursor-beat {
+  background: #1f9d77;
+  width: 3px;
+}
+.tb .at-highlight * {
+  fill: #0f7f5f;
+  stroke: #0f7f5f;
+}
+
+.tb-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 50px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  width: max-content;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--amber);
+  z-index: 2;
+}
+
+.tb-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: none;
+}
+.tb-status select {
+  max-width: 190px;
+}
+.tb-status .bad {
+  color: #e8786c;
+}
+
+/* ---- tracks ---- */
+.tb-tracks {
+  flex: none;
+  max-height: 30dvh;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  position: relative;
+}
+.tb-trackrow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  min-width: 100%;
+  padding-right: 8px;
+}
+.tb-trackrow.current {
+  background: rgba(255, 255, 255, 0.04);
+}
+.tb-trackhead {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 340px;
+  flex: none;
+  padding: 2px 6px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.tb-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+.tb-trackhead i {
+  width: 6px;
+  height: 24px;
+  border-radius: 3px;
+  flex: none;
+}
+.tb .tb-trackhead button {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+.tb .tb-trackhead .tb-trackname {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: none;
+  border-color: transparent;
+}
+.tb .tb-trackrow.current .tb-trackname {
+  color: var(--amber);
+}
+.tb-vol {
+  width: 76px;
+  accent-color: var(--amber);
+}
+.tb .tb-barnum,
+.tb .tb-cell {
+  width: 26px;
+  flex: none;
+  padding: 0;
+  border-radius: 3px;
+  min-height: 28px;
+}
+.tb .tb-barnum {
+  background: none;
+  border-color: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  min-height: 24px;
+  white-space: nowrap;
+}
+.tb .tb-cell {
+  background: var(--bg);
+  opacity: 0.55;
+}
+.tb .tb-cell.full {
+  opacity: 0.85;
+}
+.tb .tb-cell.current {
+  opacity: 1;
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.tb .tb-cell.selected {
+  opacity: 1;
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+}
+
+/* ---- on-screen keypad ---- */
+.tb-keypad {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: 306px;
+  max-height: 52dvh;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tb-keypad > * {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.tb-durations,
+.tb-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px 0;
+  flex: none;
+}
+.tb-durations > button,
+.tb-tabs > button {
+  flex: 1;
+  min-width: 0;
+}
+.tb .tb-keypad .tb-durations button {
+  height: 40px;
+}
+.tb .tb-tabs button {
+  min-height: 34px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.tb-keybody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px 6px;
+  overscroll-behavior: contain;
+}
+.tb-keybody h3 {
+  margin: 4px 0;
+}
+.tb-keybody .tb-grid {
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+}
+.tb .tb-keybody .tb-grid button {
+  min-height: 44px;
+}
+.tb-notepad {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 8px;
+  height: 100%;
+  min-height: 168px;
+}
+.tb-digits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 4px;
+}
+.tb-moves {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 4px;
+}
+.tb .tb-keypad .tb-key {
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  font-size: 16px;
+  padding: 2px;
+}
+.tb .tb-keypad .tb-digit {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.tb .tb-keypad .tb-next {
+  background: var(--amber-soft);
+}
+.tb-pads {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: minmax(40px, 1fr);
+  gap: 4px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.tb .tb-pads button {
+  min-height: 40px;
+  padding: 2px;
+  font-size: 12px;
+}
+.tb-notepad-piano {
+  grid-template-columns: 1fr 108px;
+}
+.tb-pianowrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tb-octave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 11px;
+  text-align: center;
+}
+.tb .tb-octave .tb-key {
+  height: 34px;
+  font-size: 13px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.tb-piano {
+  flex: 1;
+  display: flex;
+  min-height: 90px;
+}
+.tb-pslot {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.tb button.tb-pkey {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 0 4px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: #f4f1ea;
+  color: #333;
+  border-radius: 0 0 4px 4px;
+  border: 1px solid #777;
+  font-size: 10px;
+}
+.tb button.tb-pkey.black {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: -32%;
+  width: 64%;
+  height: 58%;
+  background: #1c1c1f;
+  border-color: #000;
+}
+.tb button.tb-pkey.on {
+  background: var(--amber);
+}
+
+/* ---- dialogs ---- */
+.help-dialog-body .tb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.help-dialog-body .tb-form h3 {
+  margin: 8px 0 0;
+}
+.tb-field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.tb-field > span {
+  color: var(--dim);
+}
+.tb .help-dialog-body input[type="text"],
+.tb .help-dialog-body input[type="number"],
+.tb .help-dialog-body select {
+  font-size: 16px; /* smaller makes iOS zoom the page on focus */
+  padding: 7px 9px;
+  min-height: 40px;
+  min-width: 0;
+  background: var(--bg);
+}
+.tb .help-dialog-body input[type="number"] {
+  width: 84px;
+}
+.tb .help-dialog-body input.tb-short {
+  width: 70px;
+}
+.tb .help-dialog-body input[type="color"] {
+  width: 48px;
+  height: 40px;
+  flex: none;
+}
+.tb .help-dialog-body input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--amber);
+}
+.tb .help-dialog-body button {
+  min-height: 40px;
+}
+.tb-inline,
+.tb-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tb-pick {
+  gap: 4px;
+}
+.tb-pick > span {
+  color: var(--dim);
+  margin-right: 4px;
+}
+.tb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.tb-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--amber);
+  flex: none;
+}
+.tb-strings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+}
+.tb-strings label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tb-strings span {
+  color: var(--dim);
+  width: 14px;
+}
+.tb-strings select {
+  flex: 1;
+}
+.help-dialog-body .tb-grid {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.tb .tb-shapes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+}
+.tb-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  position: sticky;
+  bottom: -24px;
+  padding: 10px 0;
+  background: var(--panel);
+}
+.tb .tb-actions button {
+  min-width: 90px;
+}
+
+/* ---- phones, tablets and short windows ---- */
+@media (pointer: coarse) {
+  .tb button,
+  .tb select {
+    min-height: 40px;
+  }
+  .tb-back {
+    min-width: 40px;
+    min-height: 44px;
+  }
+  .tb .tb-trackhead button,
+  .tb .tb-cell {
+    min-height: 40px;
+  }
+  .tb .tb-cell,
+  .tb .tb-barnum {
+    width: 32px;
+  }
+}
+
+@media (max-width: 860px), (max-height: 520px) {
+  .tb-palette,
+  .tb .tb-wide {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Tracks and Keypad must stay on screen: the track name gives way, and the over-full bar is marked on the score anyway */
+  .tb-status select {
+    flex: 0 1 130px;
+    min-width: 0;
+  }
+  .tb-status button {
+    flex: none;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .tb-status .bad {
+    display: none;
+  }
+  .tb-top {
+    gap: 3px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .tb-back {
+    min-width: 28px;
+  }
+  .tb button.tb-title {
+    flex: 1;
+    width: auto;
+    padding: 2px;
+  }
+  .tb-top .tb-spacer {
+    display: none;
+  }
+  .tb-top button:not(.tb-title) {
+    min-width: 36px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .tb-trackhead {
+    width: 190px;
+  }
+  .tb-trackhead i,
+  .tb-vol {
+    display: none;
+  }
+  .tb-field {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* phone held sideways: the keypad moves beside the score */
+@media (orientation: landscape) and (max-height: 520px) {
+  .tb {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 38vw);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .tb-top {
+    grid-column: 1 / -1;
+  }
+  .tb-main {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .tb-tracks {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .tb-keypad {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .tb-keypad .tb-durations {
+    flex-wrap: wrap;
+  }
+  .tb-keypad .tb-durations > button {
+    flex-basis: 20%;
+  }
+  .tb .tb-keypad .tb-durations button {
+    height: 34px;
+    min-height: 34px;
+  }
+  .tb-notepad {
+    min-height: 140px;
+  }
+  .tb .tb-keypad .tb-tabs button {
+    font-size: 11px;
+  }
+}
