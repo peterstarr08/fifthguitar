@@ -113,7 +113,7 @@ export function resolveRange(store: Store, s: VideoSettings, head: number): { fr
     from = a / spt;
     to = b / spt;
   } else if (s.range === "loop") {
-    if (!store.loopRange) return "No loop region: Shift+drag on the arrangement ruler first";
+    if (!store.loopRange) return "No time selection: drag on the arrangement ruler first";
     ({ from, to } = store.loopRange);
   } else if (s.range === "head") {
     const len = parseTime(s.headLen);

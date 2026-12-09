@@ -7,6 +7,7 @@ import type { Engine } from "./engine";
 import { PEAK_CHUNK, audioData } from "./audio";
 import { SOUND_ICON, drawIcon } from "./icons";
 import { GUTTER, drumRows, srcLen, barTicks, beatTicks, gridTicks, isBlack, type Clip, lengthLabel, newId, noteName, ticksLabel, ticksPerSec, totalTicks, type Note } from "./model";
+import { rangeAnchor } from "./rangesel";
 import { hasScale, inScale, snapToScale } from "./scales";
 import type { Store } from "./store";
 
@@ -23,6 +24,7 @@ type Drag =
   | { mode: "marquee"; t0: number; r0: number; t1: number; r1: number; additive: boolean }
   | { mode: "erase" }
   | { mode: "scrub" }
+  | { mode: "range"; t0: number; moved: boolean; seekTo: number; shift: boolean }
   | { mode: "clip"; part: "move" | "l" | "r"; ref: number; orig: Map<number, Clip>; tick0: number; moved: boolean }
   | { mode: "pan"; x0: number; y0: number; sl: number; st: number };
 
@@ -537,9 +539,29 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       }
 
 
+      // time selection: tint down the roll (amber while Loop selection is on)
+      const sel = store.loopRange;
+      let selA = 0;
+      let selB = 0;
+      if (sel) {
+        selA = Math.max(GUTTER, xOf(sel.from));
+        selB = Math.min(W, xOf(sel.to));
+        if (selB > selA) {
+          g.fillStyle = store.loopSel ? "rgba(245,176,65,0.10)" : "rgba(160,168,184,0.07)";
+          g.fillRect(selA, RULER, selB - selA, H - RULER);
+        }
+      }
+
       // ruler
       g.fillStyle = "#1b1e25";
       g.fillRect(0, 0, W, RULER);
+      if (sel && selB > selA) {
+        const on = store.loopSel;
+        g.fillStyle = on ? "rgba(245,176,65,0.22)" : "rgba(160,168,184,0.16)";
+        g.fillRect(selA, 0, selB - selA, RULER);
+        g.fillStyle = on ? "rgba(245,176,65,0.95)" : "rgba(160,168,184,0.6)";
+        g.fillRect(selA, RULER - 3, selB - selA, 3);
+      }
       g.strokeStyle = "#2c313c";
       g.beginPath();
       g.moveTo(0, RULER - 0.5);
@@ -655,9 +677,10 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       engineRef.current?.unlock();
 
       if (sy < RULER && sx >= GUTTER) {
-        drag = { mode: "scrub" };
+        // drag on the ruler = select a time range (grab an edge of the existing one to resize it); a click seeks, Shift+click clears
+        const at = Math.max(0, snapT(tickAt(sx), e.altKey));
+        drag = { mode: "range", t0: rangeAnchor(store.loopRange, at, ppt), moved: false, seekTo: at, shift: e.shiftKey };
         sc.setPointerCapture(e.pointerId);
-        engineRef.current?.seek(Math.max(0, snapT(tickAt(sx), e.altKey)));
         return;
       }
       if (sx < GUTTER) {
@@ -811,6 +834,13 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         case "scrub":
           engineRef.current?.seek(Math.max(0, snapT(tickAt(sx), free(e))));
           break;
+        case "range": {
+          const t1 = Math.max(0, snapT(tickAt(sx), free(e)));
+          if (!drag.moved && Math.abs(t1 - drag.t0) * ppt < 3) break;
+          drag.moved = true;
+          store.setLoopRange({ from: Math.min(drag.t0, t1), to: Math.max(drag.t0, t1) });
+          break;
+        }
         case "pan":
           sc.scrollLeft = drag.sl - (e.clientX - drag.x0);
           sc.scrollTop = drag.st - (e.clientY - drag.y0);
@@ -887,6 +917,11 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         }
         store.selection = sel;
         store.emit("project");
+      } else if (d.mode === "range") {
+        if (!d.moved) {
+          if (d.shift) store.setLoopRange(null);
+          else engineRef.current?.seek(d.seekTo);
+        }
       } else if (d.mode === "scrub" || d.mode === "pan") {
         // nothing to commit
       } else {

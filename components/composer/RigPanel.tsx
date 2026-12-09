@@ -1,5 +1,6 @@
 "use client";
 
+import RigPresetBar from "./RigPresetBar";
 import { useRef, useState, type RefObject } from "react";
 import EqPanel from "./EqPanel";
 import type { Engine } from "./engine";
@@ -272,6 +273,15 @@ export default function RigPanel({ store, engineRef, sel, onSel, onOpenDrums }: 
 
   return (
     <div className="cp-rig">
+      <RigPresetBar
+        track={t}
+        chain={chain}
+        onLoad={(pr) => {
+          store.applyRigPreset(t.id, pr);
+          onSel("source");
+        }}
+        onNotice={(m) => store.toast(m, 2500)}
+      />
       <div className="cp-rig-flow" ref={row}>
         <button className={`cp-rig-tile src${cur === "source" ? " sel" : ""}`} onClick={() => onSel("source")} title="The sound source (instrument / samples / audio clips)">
           <Icon name={kindIcon(t)} size={16} />

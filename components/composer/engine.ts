@@ -596,7 +596,7 @@ export class Engine {
     const end = totalTicks(this.store.project);
     const { lo, hi } = this.bounds();
     if (this.posTick >= end) this.posTick = 0;
-    if (this.store.loop && this.store.loopRange && (this.posTick < lo || this.posTick >= hi)) this.posTick = lo; // start inside the loop region
+    if (this.selLoop() && (this.posTick < lo || this.posTick >= hi)) this.posTick = lo; // start inside the loop region
     this.reanchor(this.posTick);
     this.store.playing = true;
     this.timer = setInterval(this.pump, PUMP_MS);
@@ -732,10 +732,15 @@ export class Engine {
     }
   }
 
-  /** The ticks playback cycles through: the loop region while Loop is on, else the whole project. */
+  /** The ticks playback cycles through: the selection while Loop selection is on, else the whole project. */
+  private selLoop() {
+    const r = this.store.loopRange;
+    return this.store.loopSel && !!r && r.to > r.from;
+  }
+
   private bounds() {
     const total = totalTicks(this.store.project);
-    const r = this.store.loop ? this.store.loopRange : null;
+    const r = this.selLoop() ? this.store.loopRange : null;
     return r && r.to > r.from ? { lo: Math.min(r.from, total), hi: Math.min(r.to, total) } : { lo: 0, hi: total };
   }
 
@@ -751,7 +756,7 @@ export class Engine {
         return;
       }
       this.range(this.scheduled, end);
-      if (!this.store.loop) {
+      if (!this.store.loop && !this.selLoop()) {
         this.scheduled = end;
         if (this.now() >= this.anchorCtx + (end - this.anchorTick) * this.spt) this.stop(this.store.playFrom === "marker" ? this.editTick : 0);
         return;

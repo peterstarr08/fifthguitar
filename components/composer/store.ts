@@ -2,6 +2,7 @@ import { ATTACK_DEFAULTS, type Attack } from "./sampler";
 import { putAudio } from "./persist";
 import { toSidecar } from "./musicxml";
 import { chainOf, newDevice, presetChain, presetDevices } from "./fxchain";
+import type { RigPreset } from "./rigpresets";
 import type { MenuItem } from "./ContextMenu";
 import { audioData, type AudioData } from "./audio";
 import type { Patch } from "./synth";
@@ -51,12 +52,20 @@ export class Store {
   playing = false;
   metronome = false;
   loop = true;
-  /** Loop region (ticks): while Loop is on, playback cycles through it instead of the whole project. Set by Shift+drag on the ruler. */
+  /** Time selection (ticks), made by dragging on the arrangement / piano roll ruler. Also the range the video export preselects. */
   loopRange: { from: number; to: number } | null = null;
+  /** Loop over the selection: playback cycles through `loopRange` (independent of the project-wide Loop button). */
+  loopSel = false;
   setLoopRange(r: { from: number; to: number } | null) {
     this.loopRange = r && r.to > r.from ? { from: Math.max(0, Math.round(r.from)), to: Math.round(r.to) } : null;
-    if (this.loopRange) this.loop = true;
+    if (!this.loopRange) this.loopSel = false;
     this.emit("job"); // chrome only: not part of the project file
+  }
+  /** The Loop-selection toggle; turning it on with no selection does nothing. */
+  toggleLoopSel() {
+    if (!this.loopRange) return;
+    this.loopSel = !this.loopSel;
+    this.emit("job");
   }
   tool: "draw" | "select" | "erase" | "hand" = "draw";
   gridDiv = 4; // subdivisions per quarter note, 0 = bar (4 = 1/16, the default); remembered between visits via setGrid / restoreGrid
@@ -581,6 +590,18 @@ export class Store {
     const c = this.chainFor(t);
     const eq = c.find((d) => d.type === "eq") ?? newDevice("eq");
     t.chain = [...presetDevices(name, newId), eq];
+    this.emit("mixer");
+  }
+
+  /** Replace the track's whole chain with a saved chain preset (devices, bypass, values and the EQ's bands). The Source is untouched. */
+  applyRigPreset(trackId: number, preset: RigPreset) {
+    const t = this.project.tracks.find((x) => x.id === trackId);
+    if (!t) return;
+    const devices: FxDevice[] = preset.devices.map((d) => ({ id: newId(), type: d.type, on: d.on, p: { ...d.p } }));
+    if (!devices.some((d) => d.type === "eq")) devices.push(newDevice("eq"));
+    t.chain = devices;
+    t.eq = preset.eq?.map((b) => ({ ...b }));
+    t.eqSolo = undefined;
     this.emit("mixer");
   }
 

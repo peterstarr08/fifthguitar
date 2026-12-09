@@ -8,6 +8,7 @@ import { audioClipMenu, midiItemMenu } from "./menus";
 import type { Engine } from "./engine";
 import { GUTTER, barTicks, beatTicks, clipTps, fadeCurve, gridTicks, newId, srcLen, totalTicks, withCrossfades, type Clip, type FadeShape, type Item, type Note, type Track } from "./model";
 import type { Store } from "./store";
+import { rangeAnchor } from "./rangesel";
 
 const RULER = 22;
 /** room to scroll past the last track */
@@ -52,7 +53,7 @@ function regionsOf(t: Track, gap: number): Region[] {
 
 type Drag =
   | { mode: "scrub" }
-  | { mode: "loopr"; t0: number; moved: boolean }
+  | { mode: "loopr"; t0: number; moved: boolean; seekTo: number; shift: boolean }
   | { mode: "draw"; track: Track; t0: number; t1: number }
   | { mode: "item"; track: Track; part: Part; ref: number; orig: Map<number, Item>; noteOrig: Map<number, number>; tick0: number; y0: number; moved: boolean; dest?: Track }
   | { mode: "clip"; track: Track; part: Part; ref: number; orig: Map<number, Clip>; tick0: number; y0: number; moved: boolean; dest?: Track };
@@ -241,13 +242,13 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       g.fillStyle = "#8b93a3";
       g.fillText("ARRANGE", 8, 15);
 
-      // loop region: a band on the ruler and a faint tint down the lanes (only meaningful while Loop is on)
+      // time selection: a band on the ruler and a faint tint down the lanes (amber while Loop selection is on)
       const lr = store.loopRange;
       if (lr) {
         const a = Math.max(GUTTER, xOf(lr.from));
         const b = Math.min(W, xOf(lr.to));
         if (b > a) {
-          const on = store.loop;
+          const on = store.loopSel;
           g.fillStyle = on ? "rgba(245,176,65,0.20)" : "rgba(160,168,184,0.14)";
           g.fillRect(a, 0, b - a, RULER);
           g.fillRect(a, RULER, b - a, H - RULER);
@@ -460,15 +461,10 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       engineRef.current?.unlock();
       if (sy < RULER) {
         if (sx < GUTTER) return;
-        if (e.shiftKey) {
-          // Shift+drag on the ruler sets the loop region (Shift+click clears it)
-          drag = { mode: "loopr", t0: Math.max(0, snap(tickAt(sx), false)), moved: false };
-          el.setPointerCapture(e.pointerId);
-          return;
-        }
-        drag = { mode: "scrub" };
+        // drag on the ruler = select a time range (grab an edge of the existing one to resize it); a click seeks, Shift+click clears
+        const at = Math.max(0, snap(tickAt(sx), e.altKey));
+        drag = { mode: "loopr", t0: rangeAnchor(store.loopRange, at, store.view.ppt), moved: false, seekTo: at, shift: e.shiftKey };
         el.setPointerCapture(e.pointerId);
-        engineRef.current?.seek(Math.max(0, snap(tickAt(sx), e.altKey)));
         return;
       }
       const i = laneAt(sy);
@@ -783,7 +779,10 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       drag = null;
       if (!d || d.mode === "scrub") return;
       if (d.mode === "loopr") {
-        if (!d.moved) store.setLoopRange(null);
+        if (!d.moved) {
+          if (d.shift) store.setLoopRange(null);
+          else engineRef.current?.seek(d.seekTo);
+        }
         sig = "";
         return;
       }
@@ -850,7 +849,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
 
     const sigOf = () => {
       const tick = engineRef.current?.tick() ?? 0;
-      return `${store.version}|${store.view.x}|${store.view.ppt}|${scrollY}|${lane}|${W}x${H}|${Math.round(tick * store.view.ppt)}|${store.activeTrack}|${store.drawn}|${store.loopRange ? store.loopRange.from + "-" + store.loopRange.to : ""}|${store.loop}`;
+      return `${store.version}|${store.view.x}|${store.view.ppt}|${scrollY}|${lane}|${W}x${H}|${Math.round(tick * store.view.ppt)}|${store.activeTrack}|${store.drawn}|${store.loopRange ? store.loopRange.from + "-" + store.loopRange.to : ""}|${store.loop}|${store.loopSel}`;
     };
     const frame = () => {
       raf = requestAnimationFrame(frame);

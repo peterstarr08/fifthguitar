@@ -1781,3 +1781,8 @@
 .cp .cp-mx-rig b { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 .cp .cp-mx-rig span { max-width: 100%; font-size: 11px; line-height: 1.3; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .cp-mx-pan { display: flex; justify-content: center; }
+
+/* whole-chain preset bar above the rig's block row */
+.cp-rig-presets { padding: 2px 2px 8px; margin-bottom: 0; }
+.cp-rig-presets-label { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; margin-right: 2px; }
+.cp-rig-presets select { flex: 0 1 230px; max-width: 260px; }

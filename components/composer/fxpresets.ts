@@ -62,6 +62,7 @@ const FACTORY: Partial<Record<FxType, FxPreset[]>> = {
   ],
 };
 
+export const factoryPreset = (type: FxType, id: string): FxPreset | undefined => FACTORY[type]?.find((x) => x.id === `f:${type}:${id}`);
 export const factoryPresets = (type: FxType): FxPreset[] => FACTORY[type] ?? [];
 
 // ---- user presets (browser storage) ----
@@ -107,7 +108,7 @@ export function deleteUserPreset(id: string) {
 }
 
 /** Keep only this device's known parameters, as finite numbers inside their range. */
-function sanitize(type: FxType, p: Record<string, number>): Record<string, number> {
+export function sanitize(type: FxType, p: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = {};
   for (const d of FX_DEFS[type].params) {
     const x = p[d.key];

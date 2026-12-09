@@ -54,7 +54,8 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+A / C / X / V", "Select all · copy · cut · paste at playhead"],
   ["Ctrl+D", "Duplicate selection after itself (rounded to whole bars)"],
   ["Q", "Quantize selection (or whole track) to the grid"],
-  ["Shift+drag the ruler", "Set the loop region (snaps to the grid); Loop on = playback cycles through it. Shift+click the ruler clears it"],
+  ["Drag the ruler (arrangement or roll)", "Select a time range (snaps to the grid, Alt = free). Drag one of its edges to resize it; a plain click on the ruler still moves the playhead; Shift+click clears the selection"],
+  ["Shift+L · Loop sel button", "Loop over the selected time range: playback cycles inside it (the Loop button still loops the whole project). The selection is also what video export preselects"],
   ["Shift+I", "Open the rig at its Source block: the instrument, its samples / pick attack, or the synth's oscillators, filter and envelopes"],
   ["Hold Alt / Shift while dragging", "Free movement: bypasses snap for as long as the key is held (press it after the drag has started; for audio clips Alt held at the start still means 'move the whole song'). Works for notes, clips, items, fades and the playhead"],
   ["Drag a track's grip (left of its number)", "Reorder tracks: drag up or down, the amber line shows where it lands"],
@@ -487,6 +488,7 @@ export default function Composer() {
         case "F": done(); return setRigOpen((v) => !v);
         case "F2": done(); return setItemOpen((v) => !v);
         case "K": done(); return toggleKeys();
+        case "L": done(); return store.toggleLoopSel();
         case "Escape": {
           // DAW behaviour: with the piano roll open, the first Esc drops the selection (notes, items, clips), the next one closes the roll
           if (panelRef.current === "editor" && (store.selection.size || store.itemSel.size || store.clipSel.size)) {
@@ -890,6 +892,23 @@ export default function Composer() {
         <div className="cp-group">
           {toggleBtn("Click", "metronome", "Metronome (M)", "click")}
           {toggleBtn("Loop", "loop", "Loop (L)", "loop")}
+          <button
+            className={store.loopSel ? "on" : ""}
+            onClick={() => store.toggleLoopSel()}
+            disabled={!store.loopRange}
+            title={store.loopRange ? "Loop over the selected time range (Shift+L)" : "Loop selection: first drag on the ruler to select a time range"}
+            aria-label="Loop selection"
+            aria-pressed={store.loopSel}
+          >
+            <Icon name="loop" />
+            <span className="cp-lbl">Loop sel</span>
+          </button>
+          {store.loopRange && (
+            <button onClick={() => store.setLoopRange(null)} title="Clear the time selection (Shift+click the ruler)" aria-label="Clear time selection">
+              <Icon name="close" />
+              <span className="cp-lbl">Sel</span>
+            </button>
+          )}
           {toggleBtn("Follow", "follow", "Follow playhead (F)", "follow")}
         </div>
         {edOpen && active.kind !== "drums" && (
