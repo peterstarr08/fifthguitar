@@ -3,8 +3,9 @@
  * Tokens: --bg --panel --raised --line --line2 --text --dim --amber (the accent, historical name) --ink (text on the accent) --steel --cue --deep
  * (a shade below --bg) --c1..c4 (track / clip colours). They are plain hex on purpose: components/composer/theme.ts reads them for the canvases.
  */
-:root,
 html[data-theme="neon"] { --bg: #07070b; --panel: #0e0d15; --raised: #16141f; --line: #2a2438; --line2: #443a5e; --text: #f2efff; --dim: #8a83a6; --amber: #ff3d9a; --ink: #1c0211; --steel: #2ef2ff; --cue: #b6ff3d; --deep: #040407; --c1: #ff3d9a; --c2: #2ef2ff; --c3: #b6ff3d; --c4: #ffb02e; }
+/* Studio Graphite is the default: it is also what :root gives before the look is applied */
+:root,
 html[data-theme="graphite"] { --bg: #14161a; --panel: #1a1d23; --raised: #22262d; --line: #2c313a; --line2: #3a404b; --text: #e6e8ec; --dim: #8a93a3; --amber: #f5a524; --ink: #1a1204; --steel: #7fa3c4; --cue: #56c7a0; --deep: #0e1013; --c1: #f5a524; --c2: #5ec8a0; --c3: #6aa8ff; --c4: #ff7a90; }
 html[data-theme="midnight"] { --bg: #0b0d19; --panel: #12152a; --raised: #1b1f3a; --line: #292e55; --line2: #3b4278; --text: #e8eaff; --dim: #8189b8; --amber: #8b7bff; --ink: #0d0a22; --steel: #4fd8ff; --cue: #7bf0b0; --deep: #070914; --c1: #8b7bff; --c2: #4fd8ff; --c3: #ff8fd0; --c4: #7bf0b0; }
 html[data-theme="tube"] { --bg: #12100d; --panel: #1b1713; --raised: #28211a; --line: #3a2f26; --line2: #54453a; --text: #f0e5d4; --dim: #a49480; --amber: #e0a458; --ink: #1d1206; --steel: #c8693c; --cue: #8fb58a; --deep: #0c0a08; --c1: #e0a458; --c2: #c8693c; --c3: #8fb58a; --c4: #d9d0b8; }

@@ -22,8 +22,8 @@ export interface Palette {
   rev: number;
 }
 
-// Neon Console, the default: what runs on the server and before the first read
-export const P: Palette = { bg: "#07070b", deep: "#040407", panel: "#0e0d15", raised: "#16141f", line: "#2a2438", line2: "#443a5e", text: "#f2efff", dim: "#8a83a6", accent: "#ff3d9a", ink: "#1c0211", acc: "255,61,154", mut: "138,131,166", rev: 0 };
+// Studio Graphite, the default: what runs on the server and before the first read
+export const P: Palette = { bg: "#14161a", deep: "#0e1013", panel: "#1a1d23", raised: "#22262d", line: "#2c313a", line2: "#3a404b", text: "#e6e8ec", dim: "#8a93a3", accent: "#f5a524", ink: "#1a1204", acc: "245,165,36", mut: "138,147,163", rev: 0 };
 
 const triple = (hex: string) => {
   const h = hex.replace("#", "");

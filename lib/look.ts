@@ -1,12 +1,12 @@
 /*
  * The app's look: a theme (colours) plus four style settings, chosen by the user and remembered in localStorage. They are plain
  * data-attributes on <html>; app/themes.css turns them into CSS variables and button / corner / density / glow rules, so every page
- * (and every canvas, through components/composer/theme.ts) follows. Defaults: Neon Console, raised buttons, medium corners, cozy, slight glow.
+ * (and every canvas, through components/composer/theme.ts) follows. Defaults: Studio Graphite, raised buttons, medium corners, cozy, slight glow.
  */
 
 export const THEMES = [
-  { id: "neon", name: "Neon Console", sw: ["#07070b", "#16141f", "#ff3d9a", "#2ef2ff"] },
   { id: "graphite", name: "Studio Graphite", sw: ["#14161a", "#22262d", "#f5a524", "#5ec8a0"] },
+  { id: "neon", name: "Neon Console", sw: ["#07070b", "#16141f", "#ff3d9a", "#2ef2ff"] },
   { id: "midnight", name: "Midnight Indigo", sw: ["#0b0d19", "#1b1f3a", "#8b7bff", "#4fd8ff"] },
   { id: "tube", name: "Warm Tube", sw: ["#12100d", "#28211a", "#e0a458", "#c8693c"] },
   { id: "carbon", name: "Carbon Teal", sw: ["#101214", "#1f2327", "#2dd4bf", "#7dd3fc"] },
@@ -24,7 +24,7 @@ export interface Look {
   density: (typeof DENSITIES)[number][0];
   glow: (typeof GLOWS)[number][0];
 }
-export const DEFAULT_LOOK: Look = { theme: "neon", btn: "raised", radius: "med", density: "cozy", glow: "slight" };
+export const DEFAULT_LOOK: Look = { theme: "graphite", btn: "raised", radius: "med", density: "cozy", glow: "slight" };
 
 const KEY = "fifthguitar-look";
 const ALLOWED: Record<keyof Look, readonly string[]> = {
