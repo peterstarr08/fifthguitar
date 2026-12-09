@@ -1,0 +1,15 @@
+.dt { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; color: var(--text, #e8e8ee); font-size: 15px; }
+.dt-head h1 { margin: 0 0 6px; font-size: 22px; }
+.dt-head p { margin: 0 0 16px; opacity: 0.75; line-height: 1.5; }
+.dt code { background: rgba(255, 255, 255, 0.08); padding: 1px 5px; border-radius: 4px; }
+.dt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 10px 0; }
+.dt-bar button, .dt-btns button { min-height: 44px; padding: 0 14px; }
+.dt-status { opacity: 0.6; }
+.dt-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
+.dt-list li { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; }
+.dt-list li.sel { border-color: #f5a524; }
+.dt-list li.on { background: rgba(245, 165, 36, 0.12); }
+.dt-name p { margin: 4px 0 0; opacity: 0.7; font-size: 13.5px; line-height: 1.45; }
+.dt-name i { color: #f5a524; font-style: normal; font-size: 12px; margin-left: 8px; }
+.dt-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.dt-btns .use { margin-left: auto; }

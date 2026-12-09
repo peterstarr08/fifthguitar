@@ -1,6 +1,7 @@
 import * as Tone from "tone";
 import { CacheStorage, HttpStorage, type Storage } from "smplr";
 import type { BendPoint } from "./model";
+import { deadVariant, playDead } from "./deadnote";
 
 /*
  * A small sampler over the same General MIDI soundfont files smplr uses, written because smplr keeps each
@@ -20,6 +21,8 @@ export interface Articulation {
   pm?: boolean; // palm mute
   /** Glide to `to` (MIDI) starting `at` seconds in and taking `len` seconds; the voice keeps sounding afterwards. */
   slide?: { to: number; at: number; len: number };
+  /** A dead note's pluck: low-passed at `cut` Hz and cut off after `hold` s (+ `rel` s release), like a palm mute but shorter / darker. */
+  damp?: { cut: number; hold: number; rel: number };
   legato?: boolean; // ATTACK: this note is a hammer-on / pull-off / slur destination (from the tab): no pick
 }
 
@@ -203,11 +206,11 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         tail = tone;
       }
       let filt: BiquadFilterNode | undefined;
-      if (art?.pm) {
+      if (art?.pm || art?.damp) {
         // a palm on the bridge soaks up the highs and stops the string almost at once
         filt = ctx.createBiquadFilter();
         filt.type = "lowpass";
-        filt.frequency.value = 900 + vel * 8;
+        filt.frequency.value = art.damp ? art.damp.cut : 900 + vel * 8;
         tail.connect(filt);
         tail = filt;
       }
@@ -262,10 +265,10 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         lfo.stop(time + dur + RELEASE);
       }
 
-      const hold = art?.pm ? Math.min(dur, 0.16) : dur;
-      const rel = art?.pm ? 0.05 : releaseOf;
+      const hold = art?.damp ? art.damp.hold : art?.pm ? Math.min(dur, 0.16) : dur;
+      const rel = art?.damp ? art.damp.rel : art?.pm ? 0.05 : releaseOf;
       const end = time + Math.max(hold, 0.03);
-      const expo = plucked && !art?.pm;
+      const expo = plucked && !art?.pm && !art?.damp;
       env.gain.setValueAtTime(1, end);
       if (expo) env.gain.setTargetAtTime(0, end, rel / 3.5); // exponential damp
       else env.gain.linearRampToValueAtTime(0, end + rel);
@@ -318,29 +321,10 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
       };
     },
     dead(pitch, vel, time) {
-      const g = (vel * vel) / 16129;
-      // the muted string still gives a dull, very short, low-passed pluck
-      voice.play(pitch, 0.04, vel * 0.8, time, { pm: true });
-      // and the scratch: a burst of band-passed noise around the note's overtones
-      const len = Math.floor(ctx.sampleRate * 0.07);
-      const nb = ctx.createBuffer(1, len, ctx.sampleRate);
-      const d = nb.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-      const src = ctx.createBufferSource();
-      src.buffer = nb;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = Math.min(3200, Math.max(500, 440 * Math.pow(2, (pitch - 69) / 12) * 3));
-      bp.Q.value = 1.1;
-      const out = ctx.createGain();
-      out.gain.value = 0.9 * g * GAIN;
-      src.connect(bp).connect(out).connect(bus.input as unknown as AudioNode);
-      src.onended = () => {
-        src.disconnect();
-        bp.disconnect();
-        out.disconnect();
-      };
-      src.start(time);
+      // variants live in deadnote.ts (tested in /dead-test): a dark cut-short pluck + resonant noise / click / thump
+      playDead(ctx, bus.input as unknown as AudioNode, deadVariant(), pitch, vel, time, GAIN, (v, damp) => {
+        voice.play(pitch, damp.hold, v, time, { damp: { cut: damp.cut, hold: damp.hold, rel: damp.rel } });
+      });
     },
     setAttack(a) {
       A = a;
