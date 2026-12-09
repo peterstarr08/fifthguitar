@@ -1,6 +1,6 @@
 import * as Tone from "tone";
 import { DRUM_CANON, GM_PADS, padFor, type DrumTweak, type Pad, type TrackKind } from "./model";
-import { loadPitchVoice, type Articulation } from "./sampler";
+import { loadPitchVoice, type Articulation, type Attack } from "./sampler";
 import { SAMPLE_KIT_NAMES, isSampleKit, loadDrumKit, type DrumSampleRef } from "./drumsampler";
 import { PATCHES, PATCH_NAMES, createPatchVoice, type Patch } from "./synth";
 
@@ -15,14 +15,14 @@ export interface Voice {
   bendable?: boolean;
   /** Synth-engine voices: apply an edited patch live. */
   setPatch?(p: Patch): void;
-  /** Drop the sound's own time-based effects (reverb / delay / chorus) so it plays dry; tone-shaping (cabinet, drive) stays. */
-  setDry?(dry: boolean): void;
   /** Drum voices: per-drum tune / decay / level / cymbal layers, applied from the next hit. */
   setDrums?(d: Record<number, DrumTweak>): void;
   /** Drum voices: the rack's note -> sound pads. */
   setPads?(pads: Pad[]): void;
   /** Sampled drum kits: replace single drums with the user's own files (key = drum pitch). */
   setDrumSamples?(m: Record<number, DrumSampleRef>): void | Promise<unknown>;
+  /** Sampled guitars / basses: how notes start (pick spike, legato, speed, variation). */
+  setAttack?(a: Attack): void;
   /** Cut anything still sounding (used on stop). */
   silence(): void;
   dispose(): void;
@@ -73,23 +73,11 @@ const SF_KEYS: Record<string, string> = {
 
 export const PRESETS: Record<TrackKind, string[]> = {
   guitar: ["Clean Electric", "Nylon", "Steel", "Jazz Clean", "Overdrive", "Distortion", "Muted"],
-  synth: [...PATCH_NAMES, "Trap Pluck", "Trap Bell", "Glass Keys", "Warm Keys", "Retro Lead", "Dark Pad", "Lush Pad", "Pop Lead", "Supersaw", "Electric Piano", "Organ", "Arp Pluck", ...Object.keys(SF_KEYS)],
+  synth: [...PATCH_NAMES.filter((n) => n !== "808 Sub"), ...Object.keys(SF_KEYS)],
   bass: ["808 Sub", "Sub Bass", "Reese Bass", "Finger", "Pick", "Synth Bass", "Slap"],
   drums: ["Trap Kit", "Boom Bap Kit", ...SAMPLE_KIT_NAMES],
   none: [],
 };
-
-/** Reverb / delay / chorus: the "space" a preset adds on its own (what the Built-in FX switch removes). */
-export const isSpace = (n: Tone.ToneAudioNode) => n instanceof Tone.Reverb || n instanceof Tone.FeedbackDelay || n instanceof Tone.Chorus;
-
-/** (Re)connect head -> fx -> out, leaving the space effects out when `dry`. */
-function wireFx(head: Tone.ToneAudioNode, fx: Tone.ToneAudioNode[], out: Tone.ToneAudioNode, dry: boolean) {
-  head.disconnect();
-  fx.forEach((n) => n.disconnect());
-  head.chain(...(dry ? fx.filter((n) => !isSpace(n)) : fx), out);
-}
-
-const midiToHz = (p: number) => 440 * Math.pow(2, (p - 69) / 12);
 
 // ---- sampled (General MIDI soundfont) instruments -------------------------------------------
 
@@ -115,219 +103,24 @@ export const SOUND_KITS: { id: string; label: string }[] = [
   { id: "FatBoy", label: "FatBoy" },
 ];
 /** True when the preset plays soundfont samples (so the kit choice means something). */
-export const usesSamples = (kind: TrackKind, preset: string) => kind !== "drums" && kind !== "none" && !!SF[preset] && !PATCHES[preset] && preset !== "808 Sub";
+export const usesSamples = (kind: TrackKind, preset: string) => kind !== "drums" && kind !== "none" && !!SF[preset] && !PATCHES[preset];
 
-/** Insert FX per guitar preset: the chorus + short delay + plate is the glassy Polyphia-style clean. */
-async function guitarFx(preset: string): Promise<Tone.ToneAudioNode[]> {
-  const rev = (decay: number, wet: number) => new Tone.Reverb({ decay, wet });
-  let fx: (Tone.ToneAudioNode & { ready?: Promise<unknown> })[];
-  switch (preset) {
-    case "Clean Electric":
-    case "Jazz Clean":
-      fx = [
-        new Tone.Chorus({ frequency: 1.6, delayTime: 3.5, depth: 0.6, wet: 0.45 }).start(),
-        new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.25, wet: 0.16 }),
-        rev(1.8, 0.2),
-      ];
-      break;
-    case "Overdrive":
-    case "Distortion":
-      // The GM samples are already distorted, so this is the cabinet, not more gain: a speaker has no output above
-      // ~5 kHz or below ~80 Hz, and that roll-off is what removes the fizz and makes it sound miked rather than raw.
-      fx = [
-        ...(preset === "Distortion" ? [new Tone.Distortion({ distortion: 0.25, wet: 0.3 })] : []),
-        new Tone.Filter({ type: "highpass", frequency: 85, rolloff: -12 }),
-        new Tone.Filter({ type: "peaking", frequency: 115, Q: 1, gain: 2.5 }), // open-back cabinet thump
-        new Tone.Filter({ type: "peaking", frequency: 900, Q: 0.8, gain: 2.5 }),
-        new Tone.Filter({ type: "peaking", frequency: 2600, Q: 1.3, gain: 2.5 }), // speaker presence peak
-        new Tone.Filter({ type: "lowpass", frequency: 5000, rolloff: -24 }),
-        rev(1.0, 0.1),
-      ];
-      break;
-    default:
-      fx = [rev(1.4, 0.15)];
-  }
-  await Promise.all(fx.map((n) => (n as { ready?: Promise<unknown> }).ready));
-  return fx;
-}
-
-async function sampled(preset: string, kind: TrackKind, out: Tone.ToneAudioNode, kit?: string): Promise<Voice> {
-  const head = new Tone.Gain(1);
-  const fx = kind === "guitar" ? await guitarFx(preset) : [];
-  head.chain(...fx, out);
-  let dry = false;
-
+/** A soundfont instrument, dry (the cabinet / chorus / reverb it comes with are devices in the rig, see `presetChain`). */
+async function sampled(preset: string, out: Tone.ToneAudioNode, kit?: string): Promise<Voice> {
+  const head = new Tone.Gain(1).connect(out);
   // keep downloaded samples in the browser cache so the second visit (and offline use) is instant
   // a kit that fails to download falls back to the default one before the plain-synth fallback kicks in
   const sf = await loadPitchVoice(SF[preset], head, "fifthguitar-samples", kit).catch(() => loadPitchVoice(SF[preset], head, "fifthguitar-samples"));
   return {
     bendable: true,
-    setDry: (d) => {
-      if (d === dry) return;
-      dry = d;
-      wireFx(head, fx, out, dry);
-    },
     trigger: (pitch, dur, vel, time, art) => void sf.play(pitch, dur, vel, time, art),
     hold: (pitch, vel) => sf.play(pitch, 600, vel, Tone.getContext().currentTime),
     dead: (pitch, vel, time) => sf.dead(pitch, vel, time),
+    setAttack: (a) => sf.setAttack(a),
     silence: () => sf.stop(),
     dispose: () => {
       sf.dispose();
       head.dispose();
-      fx.forEach((n) => n.dispose());
-    },
-  };
-}
-
-// ---- Tone-built synths ----------------------------------------------------------------------
-
-interface PolyLike {
-  triggerAttackRelease(n: number, d: number, t: number, v: number): void;
-  triggerAttack(n: number, t: number, v: number): void;
-  triggerRelease(n: number, t: number): void;
-  releaseAll(): void;
-  dispose(): void;
-}
-
-async function synthVoice(preset: string, out: Tone.ToneAudioNode): Promise<Voice> {
-  const nodes: Tone.ToneAudioNode[] = [];
-  const add = <T extends Tone.ToneAudioNode>(n: T) => (nodes.push(n), n);
-  let synth: PolyLike;
-  let fx: Tone.ToneAudioNode[] = [];
-  const delay = (wet: number) => add(new Tone.FeedbackDelay({ delayTime: "8n", feedback: 0.3, wet }));
-  const reverb = (decay: number, wet: number) => add(new Tone.Reverb({ decay, wet }));
-
-  switch (preset) {
-    case "Trap Bell":
-      synth = new Tone.PolySynth(Tone.FMSynth, {
-        harmonicity: 8, modulationIndex: 2,
-        envelope: { attack: 0.002, decay: 1.2, sustain: 0, release: 0.8 },
-        modulationEnvelope: { attack: 0.002, decay: 0.4, sustain: 0, release: 0.5 },
-      }) as unknown as PolyLike;
-      fx = [reverb(2.5, 0.3), delay(0.15)];
-      break;
-    case "Dark Pad":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 3, spread: 25 },
-        envelope: { attack: 0.5, decay: 0.4, sustain: 0.8, release: 1.6 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(900, "lowpass")), reverb(3.5, 0.35)];
-      break;
-    case "Lush Pad":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 3, spread: 35 },
-        envelope: { attack: 0.8, decay: 0.5, sustain: 0.8, release: 2 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(2600, "lowpass")), add(new Tone.Chorus(2, 3, 0.7).start()), reverb(4, 0.4)];
-      break;
-    case "Pop Lead":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "sawtooth" },
-        envelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.25 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(4500, "lowpass")), delay(0.2), reverb(1.6, 0.15)];
-      break;
-    case "Supersaw":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 5, spread: 40 },
-        envelope: { attack: 0.02, decay: 0.3, sustain: 0.7, release: 0.5 },
-      }) as unknown as PolyLike;
-      fx = [reverb(2, 0.2)];
-      break;
-    case "Electric Piano":
-      synth = new Tone.PolySynth(Tone.FMSynth, {
-        harmonicity: 3, modulationIndex: 1.4,
-        envelope: { attack: 0.005, decay: 1, sustain: 0.2, release: 0.6 },
-        modulationEnvelope: { attack: 0.005, decay: 0.5, sustain: 0.1, release: 0.4 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Chorus(1.2, 2.5, 0.5).start()), reverb(1.8, 0.15)];
-      break;
-    case "Organ":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "custom", partials: [1, 0.8, 0.5, 0.4, 0.2, 0.1] },
-        envelope: { attack: 0.01, decay: 0.05, sustain: 1, release: 0.08 },
-      }) as unknown as PolyLike;
-      fx = [reverb(1.5, 0.12)];
-      break;
-    case "Arp Pluck":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "triangle" },
-        envelope: { attack: 0.002, decay: 0.2, sustain: 0, release: 0.1 },
-      }) as unknown as PolyLike;
-      fx = [delay(0.25), reverb(1.4, 0.15)];
-      break;
-    case "Glass Keys":
-      synth = new Tone.PolySynth(Tone.FMSynth, {
-        harmonicity: 3.5, modulationIndex: 6,
-        envelope: { attack: 0.002, decay: 0.9, sustain: 0.05, release: 0.6 },
-        modulationEnvelope: { attack: 0.002, decay: 0.3, sustain: 0, release: 0.4 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Chorus(1.4, 2.5, 0.5).start()), reverb(2.4, 0.28)];
-      break;
-    case "Warm Keys":
-      synth = new Tone.PolySynth(Tone.AMSynth, {
-        harmonicity: 2,
-        envelope: { attack: 0.01, decay: 0.6, sustain: 0.25, release: 0.5 },
-        modulation: { type: "sine" },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(3500, "lowpass")), add(new Tone.Chorus(1.1, 3, 0.6).start()), reverb(1.8, 0.2)];
-      break;
-    case "Retro Lead":
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "pulse", width: 0.3 },
-        envelope: { attack: 0.01, decay: 0.15, sustain: 0.5, release: 0.2 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(5200, "lowpass")), delay(0.22), reverb(1.2, 0.12)];
-      break;
-    case "808 Sub":
-      synth = new Tone.PolySynth(Tone.MembraneSynth, {
-        pitchDecay: 0.025, octaves: 2,
-        envelope: { attack: 0.003, decay: 1.1, sustain: 0.35, release: 0.35 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Distortion(0.2))];
-      break;
-    default: // Trap Pluck
-      synth = new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "square" },
-        envelope: { attack: 0.003, decay: 0.25, sustain: 0, release: 0.1 },
-      }) as unknown as PolyLike;
-      fx = [add(new Tone.Filter(3200, "lowpass")), delay(0.2), reverb(1.4, 0.15)];
-  }
-  await Promise.all(nodes.map((n) => (n as { ready?: Promise<unknown> }).ready));
-  const head = synth as unknown as Tone.ToneAudioNode;
-  head.chain(...fx, out);
-  let dry = false;
-  // dead note on a synth: a short band-passed noise tick centred on the note, like a muted key click
-  const tickBp = new Tone.Filter({ type: "bandpass", frequency: 1500, Q: 1.5 }).connect(out);
-  const tick = new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: 0.05, sustain: 0 } }).connect(tickBp);
-  nodes.push(tickBp, tick);
-  let lastTick = -1;
-  return {
-    setDry: (d) => {
-      if (d === dry) return;
-      dry = d;
-      wireFx(head, fx, out, dry);
-    },
-    dead(pitch, vel, time) {
-      const t = time <= lastTick ? lastTick + 0.001 : time;
-      lastTick = t;
-      tickBp.frequency.setValueAtTime(Math.min(5000, Math.max(300, midiToHz(pitch) * 2)), t);
-      try {
-        tick.triggerAttackRelease(0.05, t, (vel / 127) * 0.8);
-      } catch {
-        /* a dropped tick beats a thrown scheduler */
-      }
-    },
-    trigger: (pitch, dur, vel, time) => synth.triggerAttackRelease(midiToHz(pitch), Math.max(dur, 0.03), time, vel / 127),
-    hold: (pitch, vel) => {
-      const hz = midiToHz(pitch);
-      synth.triggerAttack(hz, Tone.getContext().currentTime + 0.005, vel / 127);
-      return () => synth.triggerRelease(hz, Tone.getContext().currentTime);
-    },
-    silence: () => synth.releaseAll(),
-    dispose: () => {
-      synth.dispose();
-      nodes.forEach((n) => n.dispose());
     },
   };
 }
@@ -508,13 +301,14 @@ function drumVoice(preset: string, out: Tone.ToneAudioNode): Voice {
   };
 }
 
-// ---- per-track insert effects ----------------------------------------------------------------
-
-export const FX_PRESETS = ["None", "Wide", "Space", "Tape", "Phaser", "Auto-filter", "Lo-fi"];
-
 // ---- factory --------------------------------------------------------------------------------
 
-/** Build the voice for a track. Sampled instruments fall back to a plain synth if samples can't load. */
+async function patchVoice(p: Patch, out: Tone.ToneAudioNode): Promise<Voice> {
+  const v = await createPatchVoice(p, out);
+  return { trigger: (pitch, dur, vel, time) => v.trigger(pitch, dur, vel, time), hold: v.hold, silence: v.silence, dispose: v.dispose, setPatch: v.setPatch };
+}
+
+/** Build the (dry) voice for a track. Sampled instruments fall back to a synth patch if samples can't load. */
 export async function createVoice(kind: TrackKind, preset: string, out: Tone.ToneAudioNode, patch?: Patch, kit?: string): Promise<Voice> {
   if (kind === "none") throw new Error("a track with no instrument has no voice");
   if (kind === "drums") {
@@ -527,15 +321,13 @@ export async function createVoice(kind: TrackKind, preset: string, out: Tone.Ton
     }
     return drumVoice(preset, out);
   }
+  const fallback = PATCHES[kind === "bass" ? "808 Sub" : kind === "synth" ? "Warm Keys" : "Arp Pluck"];
   const base = PATCHES[preset];
-  if (base) {
-    const v = await createPatchVoice(patch ?? base, out);
-    return { trigger: (pitch, dur, vel, time) => v.trigger(pitch, dur, vel, time), hold: v.hold, silence: v.silence, dispose: v.dispose, setPatch: v.setPatch, setDry: v.setDry };
-  }
-  if ((kind === "synth" && !SF_KEYS[preset]) || preset === "808 Sub") return synthVoice(preset, out);
+  if (base) return patchVoice(patch ?? base, out);
+  if (!SF[preset]) return patchVoice(fallback, out); // an unknown name (a preset that no longer exists)
   try {
-    return await sampled(preset, kind, out, kit);
+    return await sampled(preset, out, kit);
   } catch {
-    return synthVoice(kind === "bass" ? "808 Sub" : kind === "synth" ? "Warm Keys" : "Arp Pluck", out);
+    return patchVoice(fallback, out);
   }
 }

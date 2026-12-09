@@ -3,8 +3,9 @@ import * as Tone from "tone";
 /**
  * A polyphonic subtractive synth built straight on Web Audio nodes (one small graph per note) so it can do what Tone's
  * PolySynth can't cheaply: stacked, detuned and panned unison layers (the supersaw), pitch-ratio layers (octave / bell
- * partials), filter envelope with key tracking, a patch LFO and a proper modern FX tail (drive, chorus, width, delay, reverb,
- * shimmer). A patch is plain data (`Patch`), so the editor, the preset library and the save file all share one shape.
+ * partials), filter envelope with key tracking, a pitch drop (808s) and a patch LFO. It is a dry source: every effect
+ * (drive, chorus, delay, reverb...) lives in the track's rig. A patch is plain data (`Patch`), so the editor, the preset
+ * library and the save file all share one shape.
  */
 
 export type Wave = "sawtooth" | "square" | "triangle" | "sine";
@@ -29,14 +30,12 @@ export interface Patch {
   amp: Env;
   fenv: Env; // s is the fraction of the envelope amount that is held
   lfo: { rate: number; pitch: number; filter: number }; // pitch / filter depth in cents
-  fx: { drive: number; chorus: number; width: number; delay: number; delayTime: number; reverb: number; decay: number; shimmer: number };
-  fxOff?: ("drive" | "chorus" | "delay" | "reverb" | "shimmer")[]; // effects switched off (their amount is kept)
+  /** Pitch drop at the start of each note: starts `amt` semitones up and falls to the note over `d` seconds (808 / kick thump). */
+  drop?: { amt: number; d: number };
   vol: number; // dB trim
 }
 
 const L = (wave: Wave, voices: number, spread: number, level = 1, ratio = 1): Layer => ({ wave, voices, spread, ratio, level });
-/** Every factory patch starts with its own effects OFF (0 / neutral width): reverb, delay and the rest are added from the mixer's sends. */
-const FX0 = { drive: 0, chorus: 0, width: 0.5, delay: 0, delayTime: 0.28, reverb: 0, decay: 2.5, shimmer: 0 };
 
 function patch(p: Partial<Patch> & { layers: Layer[] }): Patch {
   return {
@@ -47,7 +46,6 @@ function patch(p: Partial<Patch> & { layers: Layer[] }): Patch {
     lfo: { rate: 5, pitch: 0, filter: 0 },
     vol: 0,
     ...p,
-    fx: { ...FX0, ...p.fx },
   };
 }
 
@@ -213,6 +211,72 @@ export const PATCHES: Record<string, Patch> = {
     filter: { type: "lowpass", cutoff: 700, res: 1.5, env: 0.8, keytrack: 0.4 },
     amp: { a: 0.01, d: 0.3, s: 0.9, r: 0.18 }, lfo: { rate: 0.4, pitch: 0, filter: 400 },
   }),
+  "808 Sub": patch({ // sine with a fast two-octave drop (the old MembraneSynth); its grit is a Drive in the rig
+    layers: [L("sine", 1, 0, 1)],
+    filter: { type: "lowpass", cutoff: 2400, res: 0.5, env: 0, keytrack: 0 },
+    amp: { a: 0.003, d: 1.1, s: 0.35, r: 0.35 }, drop: { amt: 24, d: 0.06 }, vol: 6,
+  }),
+  // -- classic: the first synth sounds of the app, rebuilt on this engine (same names, so older projects keep them)
+  "Trap Pluck": patch({
+    layers: [L("square", 1, 0)],
+    filter: { type: "lowpass", cutoff: 3200, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.003, d: 0.25, s: 0, r: 0.1 }, vol: 4,
+  }),
+  "Trap Bell": patch({ // FM bell: bright inharmonic partials that the filter envelope closes down
+    layers: [L("sine", 1, 0, 1), L("sine", 1, 0, 0.3, 4), L("sine", 1, 0, 0.18, 8)],
+    filter: { type: "lowpass", cutoff: 1800, res: 0.4, env: 2.5, keytrack: 0.8 },
+    amp: { a: 0.002, d: 1.2, s: 0, r: 0.8 }, fenv: { a: 0.002, d: 0.4, s: 0, r: 0.5 }, vol: 4,
+  }),
+  "Glass Keys": patch({
+    layers: [L("sine", 1, 0, 1), L("sine", 1, 0, 0.35, 3.5), L("sine", 1, 0, 0.15, 7)],
+    filter: { type: "lowpass", cutoff: 2500, res: 0.4, env: 2, keytrack: 0.8 },
+    amp: { a: 0.002, d: 0.9, s: 0.05, r: 0.6 }, fenv: { a: 0.002, d: 0.3, s: 0, r: 0.4 }, vol: 4,
+  }),
+  "Warm Keys": patch({ // AM keys: the carrier plus its sideband a twelfth up
+    layers: [L("sine", 1, 0, 1), L("sine", 1, 0, 0.35, 3)],
+    filter: { type: "lowpass", cutoff: 3500, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.01, d: 0.6, s: 0.25, r: 0.5 }, vol: 4,
+  }),
+  "Retro Lead": patch({
+    layers: [L("square", 1, 0, 1), L("sawtooth", 1, 0, 0.25)],
+    filter: { type: "lowpass", cutoff: 5200, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.01, d: 0.15, s: 0.5, r: 0.2 }, vol: 3,
+  }),
+  "Dark Pad": patch({
+    layers: [L("sawtooth", 3, 25)],
+    filter: { type: "lowpass", cutoff: 900, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.5, d: 0.4, s: 0.8, r: 1.6 }, vol: 4,
+  }),
+  "Lush Pad": patch({
+    layers: [L("sawtooth", 3, 35)],
+    filter: { type: "lowpass", cutoff: 2600, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.8, d: 0.5, s: 0.8, r: 2 }, vol: 4,
+  }),
+  "Pop Lead": patch({
+    layers: [L("sawtooth", 1, 0)],
+    filter: { type: "lowpass", cutoff: 4500, res: 0.7, env: 0, keytrack: 0 },
+    amp: { a: 0.01, d: 0.2, s: 0.6, r: 0.25 }, vol: 4,
+  }),
+  "Supersaw": patch({
+    layers: [L("sawtooth", 5, 40)],
+    filter: { type: "lowpass", cutoff: 14000, res: 0.3, env: 0, keytrack: 0 },
+    amp: { a: 0.02, d: 0.3, s: 0.7, r: 0.5 }, vol: 3,
+  }),
+  "Electric Piano": patch({ // FM tine: the fundamental, a soft partial three up, and a bright attack from the filter envelope
+    layers: [L("sine", 1, 0, 1), L("triangle", 1, 0, 0.2), L("sine", 1, 0, 0.15, 4)],
+    filter: { type: "lowpass", cutoff: 1800, res: 0.5, env: 1.4, keytrack: 0.7 },
+    amp: { a: 0.005, d: 1, s: 0.2, r: 0.6 }, fenv: { a: 0.005, d: 0.5, s: 0.1, r: 0.4 }, vol: 4,
+  }),
+  "Organ": patch({ // drawbars: 8', 4', 2 2/3', 2'
+    layers: [L("sine", 1, 0, 1), L("sine", 1, 0, 0.8, 2), L("sine", 1, 0, 0.5, 3), L("sine", 1, 0, 0.4, 4)],
+    filter: { type: "lowpass", cutoff: 9000, res: 0.3, env: 0, keytrack: 0 },
+    amp: { a: 0.01, d: 0.05, s: 1, r: 0.08 }, vol: 1,
+  }),
+  "Arp Pluck": patch({
+    layers: [L("triangle", 1, 0)],
+    filter: { type: "lowpass", cutoff: 9000, res: 0.3, env: 0, keytrack: 0 },
+    amp: { a: 0.002, d: 0.2, s: 0, r: 0.1 }, vol: 5,
+  }),
 };
 
 export const PATCH_NAMES = Object.keys(PATCHES);
@@ -226,7 +290,8 @@ export const PATCH_GROUPS: [string, string[]][] = [
   ["Textures", ["Dark Drone", "Cinematic Swell", "Ambient Texture"]],
   ["Keys & bells", ["Soft Rhodes", "Wurli Drive", "Lofi Keys", "Glass Bell"]],
   ["Strings & brass", ["Soft Strings", "Analog Brass"]],
-  ["Bass", ["Sub Bass", "Reese Bass"]],
+  ["Bass", ["Sub Bass", "Reese Bass", "808 Sub"]],
+  ["Classic", ["Trap Pluck", "Trap Bell", "Glass Keys", "Warm Keys", "Retro Lead", "Dark Pad", "Lush Pad", "Pop Lead", "Supersaw", "Electric Piano", "Organ", "Arp Pluck"]],
 ];
 
 export const clonePatch = (p: Patch): Patch => JSON.parse(JSON.stringify(p));
@@ -239,10 +304,8 @@ export interface SynthVoice {
   hold(pitch: number, vel: number): () => void;
   silence(): void;
   dispose(): void;
-  /** Apply an edited patch live (FX amounts and oscillator / filter / envelope values take effect on the next note). */
+  /** Apply an edited patch live (level and LFO at once, oscillator / filter / envelope values on the next note). */
   setPatch(p: Patch): void;
-  /** Play without chorus / delay / reverb (and shimmer, which hangs off the reverb). */
-  setDry(dry: boolean): void;
 }
 
 interface Playing {
@@ -268,45 +331,11 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
   const ctx = Tone.getContext().rawContext as AudioContext;
   let cfg = clonePatch(initial);
 
-  // ---- FX tail: drive -> chorus -> width -> delay -> reverb (+ shimmer send) -> out ----
+  // notes -> head -> level trim -> out (dry: the rig does the rest)
   const head = new Tone.Gain(1);
-  const drive = new Tone.Distortion({ distortion: 0.4, wet: cfg.fx.drive });
-  const chorus = new Tone.Chorus({ frequency: 0.9, delayTime: 3.5, depth: 0.6, wet: cfg.fx.chorus }).start();
-  const widener = new Tone.StereoWidener(cfg.fx.width);
-  const delay = new Tone.FeedbackDelay({ delayTime: cfg.fx.delayTime, feedback: 0.38, wet: cfg.fx.delay });
-  const reverb = new Tone.Reverb({ decay: cfg.fx.decay, wet: cfg.fx.reverb });
   const trim = new Tone.Gain(Math.pow(10, cfg.vol / 20));
-  head.chain(drive, chorus, widener, delay, reverb, trim, out);
-  await reverb.ready;
-  let dry = false;
-  const on = (k: NonNullable<Patch["fxOff"]>[number]) => !cfg.fxOff?.includes(k);
-  const rewire = () => {
-    head.disconnect();
-    [drive, chorus, widener, delay, reverb].forEach((n) => n.disconnect());
-    if (dry) head.chain(drive, widener, trim, out);
-    else head.chain(drive, chorus, widener, delay, reverb, trim, out);
-    if (shimmer) reverb.connect(shimmer.ps);
-  };
-  const applyFx = () => {
-    drive.wet.value = on("drive") ? cfg.fx.drive : 0;
-    chorus.wet.value = on("chorus") ? cfg.fx.chorus : 0;
-    delay.wet.value = on("delay") ? cfg.fx.delay : 0;
-    reverb.wet.value = on("reverb") ? cfg.fx.reverb : 0;
-    if (shimmer) shimmer.g.gain.value = on("shimmer") ? cfg.fx.shimmer : 0;
-  };
-  let shimmer: { ps: Tone.PitchShift; g: Tone.Gain } | null = null;
-  const ensureShimmer = () => {
-    if (shimmer || cfg.fx.shimmer <= 0) return;
-    const ps = new Tone.PitchShift({ pitch: 12, windowSize: 0.1, wet: 1 });
-    const g = new Tone.Gain(cfg.fx.shimmer);
-    reverb.connect(ps);
-    ps.connect(g);
-    g.connect(out);
-    shimmer = { ps, g };
-    applyFx();
-  };
-  ensureShimmer();
-  applyFx();
+  head.connect(trim);
+  trim.connect(out);
 
   // one patch-wide LFO; each note taps it into its oscillators' / filter's detune
   const lfo = ctx.createOscillator();
@@ -367,7 +396,11 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
         const o = ctx.createOscillator();
         o.type = layer.wave;
         const off = n === 1 ? 0 : (k / (n - 1) - 0.5) * 2; // -1..1 across the unison stack
-        o.frequency.value = f0 * layer.ratio * Math.pow(2, (off * layer.spread) / 1200);
+        const hz = f0 * layer.ratio * Math.pow(2, (off * layer.spread) / 1200);
+        if (p.drop && p.drop.amt > 0) {
+          o.frequency.setValueAtTime(hz * Math.pow(2, p.drop.amt / 12), t0);
+          o.frequency.setTargetAtTime(hz, t0, Math.max(0.003, p.drop.d / 3));
+        } else o.frequency.value = hz;
         o.detune.value = 0;
         // each voice starts at a different phase offset in time, which stops the stack from phasing in unison
         const voiceGain = ctx.createGain();
@@ -471,22 +504,11 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
       active.splice(0).forEach((a) => a.stop(t));
     },
     setPatch: (p) => {
-      const prev = cfg;
       cfg = clonePatch(p);
-      widener.width.value = cfg.fx.width;
-      delay.delayTime.value = cfg.fx.delayTime;
-      if (cfg.fx.decay !== prev.fx.decay) reverb.decay = cfg.fx.decay;
       trim.gain.value = Math.pow(10, cfg.vol / 20);
       lfo.frequency.value = cfg.lfo.rate;
       lfoPitch.gain.value = cfg.lfo.pitch;
       lfoFilt.gain.value = cfg.lfo.filter;
-      ensureShimmer();
-      applyFx();
-    },
-    setDry: (d) => {
-      if (d === dry) return;
-      dry = d;
-      rewire();
     },
     dispose: () => {
       active.splice(0).forEach((a) => a.stop(ctx.currentTime));
@@ -498,11 +520,7 @@ export async function createPatchVoice(initial: Patch, out: Tone.ToneAudioNode):
       } catch {
         /* already stopped */
       }
-      [head, drive, chorus, widener, delay, reverb, trim].forEach((n) => n.dispose());
-      if (shimmer) {
-        shimmer.ps.dispose();
-        shimmer.g.dispose();
-      }
+      [head, trim].forEach((n) => n.dispose());
     },
   };
 }

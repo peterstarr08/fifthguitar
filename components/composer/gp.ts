@@ -1,4 +1,4 @@
-import { COLORS, PITCH_MAX, PITCH_MIN, PPQ, barTicks, newId, type Note, type Project, type Track, type TrackKind } from "./model";
+import { COLORS, PITCH_MAX, PITCH_MIN, PPQ, RIG_V, barTicks, newId, type Note, type Project, type Track, type TrackKind } from "./model";
 import { toDrumRow } from "./musicxml";
 
 /*
@@ -145,6 +145,7 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
                 }
                 if (n.vibrato || beat.vibrato) note.vib = true;
                 if (n.isPalmMute) note.pm = true;
+                if (n.isHammerPullDestination || n.isSlurDestination) note.leg = true; // no pick: softer start (Attack > Legato)
               }
               notes.push(note);
               recOf.set(n, note);
@@ -185,6 +186,7 @@ export async function parseGuitarPro(bytes: ArrayBuffer, fileName: string): Prom
     beatUnit,
     bars: 1,
     tracks,
+    rigV: RIG_V,
   };
   const lastMb = mbs[mbs.length - 1];
   const endTick = Math.max(half(lastMb.start + lastMb.calculateDuration()), ...tracks.flatMap((t) => t.notes.map((n) => n.tick + n.dur)));

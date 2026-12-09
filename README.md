@@ -33,7 +33,9 @@ Paste a YouTube link, then:
 | 🧩 Chords, scales and drum grooves | Get a starting point quickly |
 | 🎵 Audio import and tempo detection | Write along with a recording |
 | ✂️ Stem splitting | Split a song into drums, bass, vocals and the rest |
-| 🎛️ Mixer, EQ and effects | Shape the sound |
+| 🎛️ Rig for every track | Like a guitar multi-effects unit: the instrument makes a clean sound, then a chain of blocks (EQ, amp, cabinet, drive, compressor, chorus, delay, reverb and more) shapes it. Drag blocks to change their order, turn them with dials, save your own presets in the browser, or export and import them |
+| 🎚️ Mixer | Balance the tracks: level, pan, mute and solo |
+| 🎸 Natural pick attack | Softer, more natural note starts for guitar and bass (hammer-ons and slurs from a tab play without a pick) |
 | 📂 Guitar Pro import | Open `.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx` and `.gp7` files |
 | 💾 Save and export | MusicXML project, MIDI file or WAV audio |
 | ✨ Show off | Full-screen view of your piece, made for recording a video |

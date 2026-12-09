@@ -8,17 +8,14 @@ import Icon from "./Icon";
 import * as A from "./actions";
 import { audioData } from "./audio";
 import { Engine } from "./engine";
-import EqPanel from "./EqPanel";
-import FxPanel from "./FxPanel";
+import RigPanel, { type RigSel } from "./RigPanel";
 import { chainOf } from "./fxchain";
 import ItemPanel from "./ItemPanel";
 import { PRESETS } from "./instruments";
 import { TRACK_COLORS, GRIDS, NOTE_LENGTHS, PPQ, barTicks, gridTicks, lengthLabel, totalTicks, type Source, type Track, type TrackKind } from "./model";
 import RollCanvas from "./RollCanvas";
 import Arrange from "./Arrange";
-import SynthEditor from "./SynthEditor";
 import Mixer from "./Mixer";
-import { PATCHES } from "./synth";
 import { KEY_NAMES, SCALES } from "./scales";
 import MenuButton from "./MenuButton";
 import { canUseFolders, openProjectFolder, openProjectZip, saveProject, saveProjectFolder } from "./projectFolder";
@@ -29,7 +26,6 @@ import NumField from "./NumField";
 import Showcase from "./Showcase";
 import VideoDialog from "./VideoDialog";
 import SongPanel from "./SongPanel";
-import ChordPanel from "./ChordPanel";
 import DrumPanel from "./DrumPanel";
 import BendLane from "./BendLane";
 import TabView from "./TabView";
@@ -59,17 +55,18 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+D", "Duplicate selection after itself (rounded to whole bars)"],
   ["Q", "Quantize selection (or whole track) to the grid"],
   ["Shift+drag the ruler", "Set the loop region (snaps to the grid); Loop on = playback cycles through it. Shift+click the ruler clears it"],
-  ["Shift+I", "Open / close the sound editor (instrument: presets, oscillators, filter, envelopes) without the piano roll"],
+  ["Shift+I", "Open the rig at its Source block: the instrument, its samples / pick attack, or the synth's oscillators, filter and envelopes"],
   ["Hold Alt / Shift while dragging", "Free movement: bypasses snap for as long as the key is held (press it after the drag has started; for audio clips Alt held at the start still means 'move the whole song'). Works for notes, clips, items, fades and the playhead"],
   ["Drag a track's grip (left of its number)", "Reorder tracks: drag up or down, the amber line shows where it lands"],
-  ["Right-click a track, clip or item", "Context menu: split / chop (every bar, beat or grid step), chop and spread the pieces over 2-4 new tracks, move or copy clips to a new track (or another track with the same song), duplicate / delete, and for the track: rename, duplicate track, mute / solo / hide, move up / down, piano roll, effect chain, remove"],
+  ["Right-click a track, clip or item", "Context menu: split / chop (every bar, beat or grid step), chop and spread the pieces over 2-4 new tracks, move or copy clips to a new track (or another track with the same song), duplicate / delete, and for the track: rename, duplicate track, mute / solo / hide, move up / down, piano roll, rig, remove"],
   ["Ctrl+drag on empty lane space", "Draw a new MIDI item (Ctrl+click = one bar). Ctrl+drag an item copies it. F2 / right-click > Item properties opens its properties: name, start, length, loop source, auto length, gain, fades"],
   ["Alt+drag an audio clip", "Slip edit: the clip stays put and the audio inside it slides. After a split both halves still hold the whole file, so each can be slipped, or trimmed outward, on its own. (Alt+drag on empty lane space still moves every clip of the track.)"],
   ["Resize an item", "Drag its right edge: shorter parks the notes (a … marks the item; stretch it to get them back), longer repeats the content (loop source). Hold Ctrl while dragging to extend the item with empty room instead of repeating. Resizing turns Auto length off"],
   ["Piano roll: select, copy, paste (FL Studio style)", "Ctrl+drag on empty space = marquee select (any tool), Shift+click toggles, Ctrl+A all, Ctrl+drag a note = copy it, Ctrl+C / X / V paste at the playhead, Ctrl+B (or D) clones the selection after itself, Delete removes"],
   ["Shift+K", "Keyboard player: hold keys to play (several = a chord, the readout names it), the roll lights the keys. Z S X D C V G B H N J M , L . ; / lower row (C to E), Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P upper row an octave higher; ← → shift the octave. On a drum track: A kick, S snare, D clap, F hat, G open hat, H tom, J rim, K crash (Q W E R T Y U I above and Z X C V B N M , below repeat them: alternate hands for drills)"],
-  ["Shift+F","Open / close the effect chain of the selected track (add effects, ◀ ▶ changes what is applied first, On/Off bypasses)"],
-  ["Shift+M", "Open / close the mixer (level, pan, insert FX, sidechain, reverb / delay sends, master)"],
+  ["Shift+F", "Open / close the rig of the selected track: Source → effects in order → Output. Tap a block to edit it with dials, tap its light to bypass, drag it to move it in the chain, + adds a device after the selected block"],
+  ["Dials", "Drag up / down (Shift = fine), mouse wheel, or arrow keys when focused; double-click resets"],
+  ["Shift+M", "Open / close the mixer (each track's rig at a glance, pan, level, mute / solo, master)"],
   ["Shift+E", "Open / close the editor (piano roll + lanes), which fills the whole arrangement area; double-click a track item opens it too; Esc closes"],
   ["Arrangement", "Wheel scrolls tracks, Shift+wheel scrolls sideways, Ctrl+wheel zooms, Alt+wheel changes lane height"],
   ["Delete", "Delete selection (audio track: selected clips)"],
@@ -89,7 +86,6 @@ const SHORTCUTS: [string, string][] = [
   ["Click ruler · piano keys", "Move playhead · hear a pitch"],
   ["P", "Show-off view: a full-screen player to film (Space plays, Esc exits)"],
   ["H", "Hide / show the selected track on the roll (it keeps playing). Alt-click an eye: show only that track"],
-  ["C", "Open the chord stamp (melodic tracks) and focus its input"],
   ["K", "Scale lock: drawn / moved notes snap to the key's scale"],
   ["G", "Toggle glide: selected notes slide into the next note (one continuous slide on guitar / bass)"],
   ["U / Shift+U", "Bend up: cycle the selected notes through none, ½, 1, 1½, 2, bend + release, pre-bend + release (guitar / bass)"],
@@ -120,20 +116,20 @@ export default function Composer() {
   const [ytOpen, setYtOpen] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   // the bottom panel that shares the space with the arrangement: the piano-roll editor, the sound (instrument) editor, or the mixer
-  type Panel = "editor" | "sound" | "mixer" | "fx" | "item";
+  type Panel = "editor" | "rig" | "mixer" | "item";
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelRef = useRef<Panel | null>(null);
   useEffect(() => {
     panelRef.current = panel;
   }, [panel]);
   const edOpen = panel === "editor";
-  const soundOpen = panel === "sound";
   const mixOpen = panel === "mixer";
-  const fxOpen = panel === "fx";
+  const rigOpen = panel === "rig";
+  const [rigSel, setRigSel] = useState<RigSel>("source");
   const itemOpen = panel === "item";
-  const { setEdOpen, setSoundOpen, setMixOpen, setFxOpen, setItemOpen } = useMemo(() => {
+  const { setEdOpen, setMixOpen, setRigOpen, setItemOpen } = useMemo(() => {
     const mk = (name: Panel) => (v: boolean | ((x: boolean) => boolean)) => setPanel((cur) => ((typeof v === "function" ? v(cur === name) : v) ? name : cur === name ? null : cur));
-    return { setEdOpen: mk("editor"), setSoundOpen: mk("sound"), setMixOpen: mk("mixer"), setFxOpen: mk("fx"), setItemOpen: mk("item") };
+    return { setEdOpen: mk("editor"), setMixOpen: mk("mixer"), setRigOpen: mk("rig"), setItemOpen: mk("item") };
   }, []);
   // must be stable: it is an effect dependency of <Arrange>, and an inline arrow re-ran that whole effect on every render
   // (canvas cleared = flicker, lane height / scroll reset, drags dropped)
@@ -487,8 +483,8 @@ export default function Composer() {
         case "Backspace": done(); return A.deleteSelected(store);
         case "E": done(); return setEdOpen((v) => !v);
         case "M": done(); return setMixOpen((v) => !v);
-        case "I": done(); return setSoundOpen((v) => !v);
-        case "F": done(); return setFxOpen((v) => !v);
+        case "I": done(); setRigSel("source"); return setRigOpen(true);
+        case "F": done(); return setRigOpen((v) => !v);
         case "F2": done(); return setItemOpen((v) => !v);
         case "K": done(); return toggleKeys();
         case "Escape": {
@@ -541,15 +537,6 @@ export default function Composer() {
         case "u": done(); return A.cycleBend(store, e.shiftKey ? -1 : 1);
         case "w": done(); return A.toggleVibrato(store);
         case "x": done(); return A.togglePalmMute(store);
-        case "c": {
-          const kind = store.track.kind;
-          if (kind === "drums" || kind === "none") return;
-          done();
-          setDockTab("chords");
-          setDockOpen(true);
-          requestAnimationFrame(() => document.getElementById("cp-chord-input")?.focus());
-          return;
-        }
         case ",":
         case ".": {
           const order = [1, 2, 4, 8].filter((d) => GRIDS.some((x) => x.div === d));
@@ -560,7 +547,7 @@ export default function Composer() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, setEdOpen, setSoundOpen, setMixOpen, setFxOpen, setItemOpen, toggleKeys, releaseAllKeys]);
+  }, [store, setEdOpen, setMixOpen, setRigOpen, setItemOpen, toggleKeys, releaseAllKeys]);
 
   const p = store.project;
   const active = store.track;
@@ -623,7 +610,7 @@ export default function Composer() {
       { label: "Move down", disabled: i === tracks.length - 1, onClick: () => store.moveTrack(t.id, i + 1) },
       { sep: true },
       { label: "Open piano roll", hint: "Shift+E", onClick: () => { store.setActive(t.id); setEdOpen(true); } },
-      { label: "Effect chain", hint: "Shift+F", onClick: () => { store.setActive(t.id); setFxOpen(true); } },
+      { label: "Rig (sound + effects)", hint: "Shift+F", onClick: () => { store.setActive(t.id); setRigOpen(true); } },
       { sep: true },
       { label: "Remove track…", danger: true, onClick: () => removeTrack(t) },
     ];
@@ -647,7 +634,6 @@ export default function Composer() {
     const sources = [...new Set((t.clips ?? []).map((c) => c.src))].map((k) => store.project.sources?.[k]).filter((x): x is Source => !!x);
     const lost = sources.find((x) => !audioData.has(x.key)); // a file this track's clips need that isn't loaded
     const src0 = sources[0];
-    const hasSound = t.kind === "synth" || (t.kind === "bass" && !!PATCHES[t.preset]);
     const fxCount = chainOf(t).filter((d) => d.type !== "eq" && d.on).length;
     const select = () => store.setActive(t.id);
     return (
@@ -723,9 +709,8 @@ export default function Composer() {
               ))}
             </select>
           )}
-          <button className={`cp-mini cp-tbtn${fxCount ? " on-fx" : ""}`} onClick={() => { store.setActive(t.id); setFxOpen(true); }} title="Effect chain: what is applied to this track, and in what order (Shift+F)" aria-label={`${t.name} effect chain`}>FX{fxCount ? <b>{fxCount}</b> : null}</button>
+          <button className={`cp-mini cp-tbtn${fxCount ? " on-fx" : ""}`} onClick={() => { store.setActive(t.id); setRigOpen(true); }} title="Rig: the sound source and every effect after it, in order (Shift+F)" aria-label={`${t.name} rig`}>FX{fxCount ? <b>{fxCount}</b> : null}</button>
           <button className="cp-mini cp-tbtn" onClick={() => { store.setActive(t.id); setEdOpen(true); }} title="Open the piano roll for this track (Shift+E)" aria-label={`Open ${t.name} in the editor`}><Icon name="rowsFit" size={14} /></button>
-          {hasSound && <button className="cp-mini cp-tbtn" onClick={() => { store.setActive(t.id); setSoundOpen(true); }} title="Edit this track's sound (Shift+I)" aria-label={`Edit ${t.name} sound`}><Icon name="synth" size={14} /></button>}
           <button className="cp-mini cp-del" onClick={() => removeTrack(t)} aria-label={`Remove ${t.name}`} title="Remove this track"><Icon name="close" size={12} /></button>
         </div>
       </div>
@@ -734,7 +719,7 @@ export default function Composer() {
 
   const hasClips = !!active.clips?.length;
   const tabs: [string, string][] = (
-    active.kind === "none" ? [["vel", "Velocity"], ...(hasClips ? ([["song", "Song"]] as [string, string][]) : []), ["item", "Items"], ["eq", "EQ"]] : active.kind === "drums" ? [["vel", "Velocity"], ["drums", "Drums"], ["item", "Items"], ["eq", "EQ"]] : active.kind === "synth" ? [["vel", "Velocity"], ["chords", "Chords"], ["tab", "Tab"], ["item", "Items"], ["eq", "EQ"]] : [["vel", "Velocity"], ["bend", "Bend"], ["chords", "Chords"], ["tab", "Tab"], ["item", "Items"], ["eq", "EQ"]]);
+    active.kind === "none" ? [["vel", "Velocity"], ...(hasClips ? ([["song", "Song"]] as [string, string][]) : [])] : active.kind === "drums" ? [["vel", "Velocity"], ["drums", "Drums"]] : active.kind === "synth" ? [["vel", "Velocity"], ["tab", "Tab"]] : [["vel", "Velocity"], ["bend", "Bend"], ["tab", "Tab"]]);
   const tab = tabs.some(([id]) => id === dockTab) ? dockTab : tabs[0][0];
   const toggleBtn = (label: string, key: "snap" | "metronome" | "loop" | "follow" | "lock", title: string, icon: string) => (
     <button className={store[key] ? "on" : ""} onClick={() => store.toggle(key)} title={title} aria-label={label} aria-pressed={store[key]}>
@@ -928,9 +913,8 @@ export default function Composer() {
         </div>
         <div className="cp-group cp-views" role="group" aria-label="Panels">
           <button className={edOpen ? "on" : ""} aria-pressed={edOpen} onClick={() => setEdOpen(!edOpen)} title="Piano roll editor for the selected track: notes, velocity, tab, chords (Shift+E, or double-click a track item)"><Icon name="rowsFit" size={15} /><span className="cp-lbl">Piano roll</span></button>
-          <button className={soundOpen ? "on" : ""} aria-pressed={soundOpen} onClick={() => setSoundOpen(!soundOpen)} title="Sound editor: presets, oscillators, filter, envelopes (Shift+I)"><Icon name="synth" size={15} /><span className="cp-lbl">Sound</span></button>
-          <button className={fxOpen ? "on" : ""} aria-pressed={fxOpen} onClick={() => setFxOpen(!fxOpen)} title="Effect chain of the selected track: what is applied, and in what order (Shift+F)"><Icon name="synth" size={15} /><span className="cp-lbl">FX</span></button>
-          <button className={mixOpen ? "on" : ""} aria-pressed={mixOpen} onClick={() => setMixOpen(!mixOpen)} title="Mixer: levels, pan, effects, sends, master (Shift+M)"><Icon name="mixer" size={15} /><span className="cp-lbl">Mixer</span></button>
+          <button className={rigOpen ? "on" : ""} aria-pressed={rigOpen} onClick={() => setRigOpen(!rigOpen)} title="Rig of the selected track: source (instrument / synth) → effects in order → output, all with dials (Shift+F; Shift+I opens the source)"><Icon name="synth" size={15} /><span className="cp-lbl">Rig</span></button>
+          <button className={mixOpen ? "on" : ""} aria-pressed={mixOpen} onClick={() => setMixOpen(!mixOpen)} title="Mixer: levels, pan, mute / solo, master (Shift+M)"><Icon name="mixer" size={15} /><span className="cp-lbl">Mixer</span></button>
         </div>
       </div>
 
@@ -1000,11 +984,11 @@ export default function Composer() {
               <div className="cp-editor open cp-bottom" style={{ height: 400 }}>
                 <div className="cp-ed-head">
                   <strong>Mixer</strong>
-                  <span className="cp-dim">levels, pan, effects, sends, master</span>
+                  <span className="cp-dim">levels, pan, master (effects live in each track&apos;s rig)</span>
                   <span className="cp-spacer" />
                   <button className="cp-collapse" onClick={() => setPanel(null)} aria-label="Close mixer" title="Close mixer (Esc)"><Icon name="chevDown" size={14} /></button>
                 </div>
-                <Mixer store={store} engineRef={engineRef} onOpenFx={(id) => { store.setActive(id); setFxOpen(true); }} />
+                <Mixer store={store} engineRef={engineRef} onOpenFx={(id) => { store.setActive(id); setRigOpen(true); }} />
               </div>
             )}
             {itemOpen && (
@@ -1019,29 +1003,16 @@ export default function Composer() {
                 <ItemPanel store={store} engineRef={engineRef} />
               </div>
             )}
-            {fxOpen && (
-              <div className="cp-editor open cp-bottom" style={{ height: 330 }}>
+            {rigOpen && (
+              <div className="cp-editor open cp-bottom" style={{ height: 540 }}>
                 <div className="cp-ed-head">
                   <span className="cp-ed-dot" style={{ background: store.track.color }} />
                   <strong>{store.track.name}</strong>
-                  <span className="cp-dim">effect chain</span>
+                  <span className="cp-dim">rig: source → effects → output</span>
                   <span className="cp-spacer" />
-                  <button className="cp-collapse" onClick={() => setPanel(null)} aria-label="Close effect chain" title="Close (Esc)"><Icon name="chevDown" size={14} /></button>
+                  <button className="cp-collapse" onClick={() => setPanel(null)} aria-label="Close rig" title="Close (Esc)"><Icon name="chevDown" size={14} /></button>
                 </div>
-                <FxPanel store={store} onEditEq={() => { setDockTab("eq"); setDockOpen(true); setEdOpen(true); }} onEditSound={() => setSoundOpen(true)} />
-              </div>
-            )}
-            {soundOpen && (
-              <div className="cp-editor open cp-bottom" style={{ height: 470 }}>
-                <div className="cp-ed-head">
-                  <span className="cp-ed-dot" style={{ background: store.track.color }} />
-                  <strong>{store.track.name}</strong>
-                  <span className="cp-dim">sound</span>
-                  <span className="cp-spacer" />
-                  <button onClick={() => setMixOpen(true)} title="Reverb, delay and the rest are added from the mixer sends">Effects in Mixer</button>
-                  <button className="cp-collapse" onClick={() => setPanel(null)} aria-label="Close sound editor" title="Close (Esc)"><Icon name="chevDown" size={14} /></button>
-                </div>
-                <SynthEditor store={store} engineRef={engineRef} />
+                <RigPanel store={store} engineRef={engineRef} sel={rigSel} onSel={setRigSel} onOpenDrums={() => { setDockTab("drums"); setDockOpen(true); setEdOpen(true); }} />
               </div>
             )}
             {/* the piano-roll editor is always mounted (hidden when closed) so the roll keeps its zoom / scroll, which the arrangement shares */}
@@ -1074,11 +1045,9 @@ export default function Composer() {
               {dockOpen && tab === "vel" && <VelocityLane store={store} />}
               {dockOpen && tab === "bend" && <BendLane store={store} />}
               {dockOpen && tab === "tab" && <TabView store={store} engineRef={engineRef} />}
-              {dockOpen && tab === "chords" && <ChordPanel store={store} engineRef={engineRef} />}
               {dockOpen && tab === "drums" && <DrumPanel store={store} engineRef={engineRef} />}
               {dockOpen && tab === "song" && <SongPanel store={store} engineRef={engineRef} />}
-              {dockOpen && tab === "eq" && <EqPanel store={store} engineRef={engineRef} />}
-              {dockOpen && tab === "item" && <ItemPanel store={store} engineRef={engineRef} />}
+              
             </div>
           </div>
         </div>

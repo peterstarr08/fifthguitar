@@ -1,10 +1,11 @@
+import { ATTACK_DEFAULTS, type Attack } from "./sampler";
 import { putAudio } from "./persist";
 import { toSidecar } from "./musicxml";
-import { chainOf, newDevice, presetDevices } from "./fxchain";
+import { chainOf, newDevice, presetChain, presetDevices } from "./fxchain";
 import type { MenuItem } from "./ContextMenu";
 import { audioData, type AudioData } from "./audio";
 import type { Patch } from "./synth";
-import { COLORS, EMPTY_TRACK, GM_PADS, MIX_DEFAULT, drumRows, drumRowsOf, itemFactor, itemSpan, ownerOf, srcLen, type Pad, barTicks, clipTps, defaultProject, gridFor, newId, noteTicks, resolveClips, ticksPerSec, type Source, type DrumTweak, type Clip, type FxDevice, type FxType, type Item, type Mix, type Note, type Project, type Track, type TrackKind, type YouTubeRef } from "./model";
+import { COLORS, EMPTY_TRACK, GM_PADS, MIX_DEFAULT, drumRows, drumRowsOf, itemFactor, itemSpan, ownerOf, srcLen, type Pad, barTicks, clipTps, defaultProject, gridFor, newId, noteTicks, resolveClips, ticksPerSec, type Source, type DrumTweak, type EqBand, type Clip, type FxDevice, type FxType, type Item, type Mix, type Note, type Project, type Track, type TrackKind, type YouTubeRef } from "./model";
 
 type Snapshot = { notes: Note[][]; clips: (Clip[] | undefined)[]; items: (Item[] | undefined)[] }; // per track, by track order
 
@@ -220,7 +221,7 @@ export class Store {
   }
 
   /** Per-track settings the sidebar edits (kept out of components so they can stay prop-immutable). */
-  setTrack(id: number, patch: Partial<Pick<Track, "duck" | "fx" | "preset" | "hidden" | "sendR" | "sendD" | "dry" | "kit" | "vol" | "pan" | "mute" | "solo" | "color">>, kind: "mixer" | "preset" = "preset") {
+  setTrack(id: number, patch: Partial<Pick<Track, "hidden" | "kit" | "vol" | "pan" | "mute" | "solo" | "color">>, kind: "mixer" | "preset" = "preset") {
     const t = this.project.tracks.find((x) => x.id === id);
     if (!t) return;
     Object.assign(t, patch);
@@ -308,18 +309,35 @@ export class Store {
     this.emit("preset");
   }
 
-  /** Give a track an instrument (or none): its MIDI plays through it. Clips and effects are untouched. Not an undo step. */
+  /** Change how a guitar / bass track's notes start (`null` = back to the defaults). Not an undo step, like the other sound settings. */
+  setAttack(id: number, patch: Partial<Attack> | null) {
+    const t = this.project.tracks.find((x) => x.id === id);
+    if (!t) return;
+    t.attack = patch ? { ...(t.attack ?? ATTACK_DEFAULTS), ...patch } : undefined;
+    this.emit("preset");
+  }
+
+  /**
+   * Give a track an instrument (or none): its MIDI plays through it. Clips and your own effects are untouched; the devices the
+   * old preset brought along (still unedited, `from: "preset"`) are swapped for the new preset's (`presetChain`). Not an undo step.
+   */
   setInstrument(id: number, kind: TrackKind, preset: string) {
     const t = this.project.tracks.find((x) => x.id === id);
     if (!t) return;
     if (t.kind !== kind) {
       t.tuning = undefined;
       t.capo = undefined;
-      t.dry = undefined;
       t.kit = undefined;
     }
+    const was = `${t.kind}/${t.preset}`;
     t.kind = kind;
     t.preset = kind === "none" ? "" : preset;
+    if (t.chain && was !== `${t.kind}/${t.preset}`) {
+      const at = Math.max(0, t.chain.findIndex((d) => d.from === "preset"));
+      const rest = t.chain.filter((d) => d.from !== "preset");
+      const pre = kind === "none" ? [] : presetChain(kind, t.preset, newId);
+      t.chain = [...rest.slice(0, Math.min(at, rest.length)), ...pre, ...rest.slice(Math.min(at, rest.length))];
+    }
     this.emit("preset");
   }
 
@@ -490,22 +508,32 @@ export class Store {
 
   // ---- effect chain ----
 
-  /** The track's effect chain, turning the derived one (legacy preset + EQ) into a real, editable list the first time. */
+  /** The track's effect chain, turning the derived one (instrument preset + EQ) into a real, editable list the first time. */
   chainFor(t: Track): FxDevice[] {
-    if (!t.chain) {
-      t.chain = chainOf(t).map((d) => ({ ...d, id: newId(), p: { ...d.p } }));
-      t.fx = undefined;
-    }
+    // the derived ids are kept (stable and unique per track), so the engine reuses the live devices and the rig keeps its selection
+    if (!t.chain) t.chain = chainOf(t).map((d) => ({ ...d, p: { ...d.p } }));
     return t.chain;
   }
 
-  addDevice(trackId: number, type: FxType, at?: number) {
+  /** Move a device to position `to` in the chain (drag-and-drop in the rig). */
+  moveDeviceTo(trackId: number, id: number, to: number) {
+    const h = this.device(trackId, id);
+    if (!h) return;
+    const [d] = h.c.splice(h.i, 1);
+    h.c.splice(Math.max(0, Math.min(h.c.length, to > h.i ? to - 1 : to)), 0, d);
+    this.emit("mixer");
+  }
+
+  /** Add a device at position `at` (default: the end); returns its id. */
+  addDevice(trackId: number, type: FxType, at?: number): number | undefined {
     const t = this.project.tracks.find((x) => x.id === trackId);
     if (!t) return;
     const c = this.chainFor(t);
     if (type === "eq" && c.some((d) => d.type === "eq")) return void this.toast("This track already has its EQ in the chain.", 2500);
-    c.splice(at ?? c.length, 0, newDevice(type));
+    const d = newDevice(type);
+    c.splice(Math.max(0, Math.min(c.length, at ?? c.length)), 0, d);
     this.emit("mixer");
+    return d.id;
   }
 
   /** Devices are addressed by id as the UI sees them, which for a not-yet-real chain is the derived id; map it to a position first. */
@@ -539,7 +567,10 @@ export class Store {
     if (!h) return;
     const d = h.c[h.i];
     if (patch.on !== undefined) d.on = patch.on;
-    if (patch.p) d.p = { ...d.p, ...patch.p };
+    if (patch.p) {
+      d.p = { ...d.p, ...patch.p };
+      delete d.from; // edited: it is yours now, a preset change keeps it
+    }
     this.emit("mixer");
   }
 
@@ -596,8 +627,9 @@ export class Store {
   }
 
   /**
-   * Keep items and notes consistent: every note belongs to an item (a note drawn just past the end of the item you are editing
-   * extends that item; otherwise a bar-aligned one is made), an item grows to hold notes that were stretched past its content,
+   * Keep items and notes consistent: every note belongs to an item (a note drawn outside every item makes the nearest item, the
+   * selected one first, grow toward it: to the right, or to the left with its start moving back; a bar-aligned item is made only
+   * when the track has none), an item grows to hold notes that were stretched past its content,
    * items on "auto length" follow their notes in whole bars (growing and shrinking), and no two items overlap.
    * Cheap no-op for tracks without items.
    */
@@ -618,14 +650,27 @@ export class Store {
           own = focus.find((i) => n.tick >= i.tick && n.tick < i.tick + itemSpan(i));
           if (!own) own = ownerOf(items, { ...n, item: undefined });
           if (!own) {
-            // past the end of every item: the selected item that ends before the note, else the nearest item before it, simply grows (as in Reaper)
-            const before = items.filter((i) => i.tick + itemSpan(i) <= n.tick);
-            const prev = [...focus].reverse().find((i) => before.includes(i)) ?? before[before.length - 1];
-            if (prev) {
-              const size = Math.ceil((end - prev.tick) / bar) * bar;
-              prev.len = size;
-              prev.src = size;
-              own = prev;
+            // outside every item: an item simply grows to hold it (as in Reaper) instead of a new item appearing. The selected item
+            // nearest to the note wins, else the nearest item on either side; one before the note grows to the right, one after it
+            // grows to the left (its start moves back to the note's bar, its parked notes keep their place).
+            const gap = (i: Item) => (n.tick >= i.tick + itemSpan(i) ? n.tick - (i.tick + itemSpan(i)) : i.tick - n.tick);
+            const nearest = (list: Item[]) => list.reduce<Item | undefined>((b, i) => (!b || gap(i) < gap(b) ? i : b), undefined);
+            const grow = nearest(focus) ?? nearest(items);
+            if (grow && n.tick >= grow.tick) {
+              const size = Math.ceil((end - grow.tick) / bar) * bar;
+              grow.len = size;
+              grow.src = size;
+              own = grow;
+            } else if (grow) {
+              const start = Math.max(0, Math.floor(n.tick / bar) * bar);
+              const d = grow.tick - start;
+              const src = srcLen(grow);
+              grow.tick = start;
+              grow.len += d;
+              grow.src = src + d;
+              items.sort((x, y) => x.tick - y.tick);
+              grow.hid = grow.hid?.map((h) => ({ ...h, tick: h.tick + d })); // relative to the start, which moved
+              own = grow;
             }
           }
           if (!own) {
@@ -1136,7 +1181,7 @@ export class Store {
     this.emit("preset");
   }
 
-  /** Master level and the shared reverb / delay buses. */
+  /** Master section (output level). */
   setMix(patch: Partial<Mix>) {
     this.project.mix = { ...MIX_DEFAULT, ...this.project.mix, ...patch };
     this.emit("mixer");
@@ -1145,6 +1190,15 @@ export class Store {
   setTempo(bpm: number) {
     this.project.tempo = Math.max(30, Math.min(300, Math.round(bpm * 100) / 100));
     this.emit("project");
+  }
+
+  /** Replace a track's EQ bands (the EQ editor; not an undo step, like other sound settings). */
+  setEq(trackId: number, bands: EqBand[], solo?: number) {
+    const t = this.project.tracks.find((x) => x.id === trackId);
+    if (!t) return;
+    t.eq = bands;
+    t.eqSolo = solo;
+    this.emit("mixer");
   }
 
   setEqSolo(band: number | undefined) {

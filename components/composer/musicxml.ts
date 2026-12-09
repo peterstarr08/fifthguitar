@@ -1,5 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
-import { GM_NOTES, PPQ, barTicks, bumpIdPast, migrateProject, newId, padsOf, COLORS, type BendPoint, type Note, type Project, type Track, type TrackKind } from "./model";
+import { GM_NOTES, PPQ, RIG_V, barTicks, bumpIdPast, migrateProject, newId, padsOf, COLORS, type BendPoint, type Note, type Project, type Track, type TrackKind } from "./model";
+import { migrateRig } from "./rig";
 
 /*
  * MusicXML (score-partwise 4.0) save/load.
@@ -15,6 +16,7 @@ const FIELD = "fifthguitar";
 const BEND_TAG = "fg-bend:";
 const VIB_TAG = "fg-vib";
 const PM_TAG = "fg-pm";
+const LEG_TAG = "fg-legato";
 const DEAD_TAG = "fg-dead";
 const ITEM_TAG = "fg-item:"; // id of the MIDI item that owns the note (items may overlap)
 const GRACE_TAG = "fg-grace:";
@@ -40,6 +42,7 @@ export function toSidecar(p: Project, withNotes: boolean): string {
     v: 1,
     project: {
       ...p,
+      rigV: RIG_V, // every project in memory is already in the current rig format (loading runs migrateRig)
       tracks: p.tracks.map((t) => (withNotes ? t : { ...t, notes: [] })),
     },
   });
@@ -49,7 +52,7 @@ export function fromSidecar(json: string): Project | null {
   try {
     const o = JSON.parse(json);
     if (o?.app !== FIELD || !Array.isArray(o.project?.tracks)) return null;
-    return migrateProject(o.project as Project);
+    return migrateRig(migrateProject(o.project as Project));
   } catch {
     return null;
   }
@@ -68,6 +71,7 @@ interface Seg {
   bend?: BendPoint[];
   vib: boolean;
   pm: boolean;
+  leg: boolean;
   str?: number;
   fret?: number;
   dead: boolean;
@@ -82,7 +86,7 @@ interface Group {
 
 /** Bend / vibrato as MusicXML <technical>: the standard <bend> for other programs, our exact curve in <other-technical>. */
 function technical(s: Seg): string {
-  if (!s.bend && !s.vib && !s.pm && s.str === undefined && !s.dead && !s.grace && s.item === undefined) return "";
+  if (!s.bend && !s.vib && !s.pm && !s.leg && s.str === undefined && !s.dead && !s.grace && s.item === undefined) return "";
   let x = "<technical>";
   if (s.str !== undefined && s.fret !== undefined) x += `<string>${s.str}</string><fret>${s.fret}</fret>`;
   if (s.dead) x += `<other-technical>${DEAD_TAG}</other-technical>`;
@@ -96,6 +100,7 @@ function technical(s: Seg): string {
   }
   if (s.vib) x += `<other-technical>${VIB_TAG}</other-technical>`;
   if (s.pm) x += `<other-technical>${PM_TAG}</other-technical>`;
+  if (s.leg) x += `<other-technical>${LEG_TAG}</other-technical>`;
   return x + "</technical>";
 }
 
@@ -108,6 +113,7 @@ function readTechnical(el: Element, note: Note) {
     else if (v.startsWith(GRACE_TAG)) note.grace = v.endsWith("on") ? "on" : "before";
     else if (v === VIB_TAG) note.vib = true;
     else if (v === PM_TAG) note.pm = true;
+    else if (v === LEG_TAG) note.leg = true;
     else if (v.startsWith(BEND_TAG)) {
       const pts = v.slice(BEND_TAG.length).split(",").map((q) => q.split(":").map(Number));
       if (pts.length && pts.every(([a, b]) => Number.isFinite(a) && Number.isFinite(b))) note.bend = pts.map(([t, semis]) => ({ t, semis }));
@@ -145,7 +151,7 @@ function segmentByMeasure(notes: Note[], bar: number, bars: number): Seg[][] {
       const m = Math.floor(t / bar);
       if (m >= bars) break;
       const stop = Math.min(end, (m + 1) * bar);
-      out[m].push({ tick: t, dur: stop - t, pitch: n.pitch, vel: n.vel, tieStop: t > n.tick, tieStart: stop < end, glide: !!n.glide && t === n.tick, bend: t === n.tick ? n.bend : undefined, vib: !!n.vib && t === n.tick, pm: !!n.pm, str: t === n.tick ? n.str : undefined, fret: t === n.tick ? n.fret : undefined, dead: !!n.dead, grace: t === n.tick ? n.grace : undefined, item: t === n.tick ? n.item : undefined });
+      out[m].push({ tick: t, dur: stop - t, pitch: n.pitch, vel: n.vel, tieStop: t > n.tick, tieStart: stop < end, glide: !!n.glide && t === n.tick, bend: t === n.tick ? n.bend : undefined, vib: !!n.vib && t === n.tick, pm: !!n.pm, leg: !!n.leg && t === n.tick, str: t === n.tick ? n.str : undefined, fret: t === n.tick ? n.fret : undefined, dead: !!n.dead, grace: t === n.tick ? n.grace : undefined, item: t === n.tick ? n.item : undefined });
       t = stop;
     }
   }
@@ -233,7 +239,7 @@ export function exportMusicXml(p: Project): string {
             if (drums) x += `<instrument id="${id}-I${s.pitch}"/>`;
             x += `<voice>${voice}</voice>`;
             if (s.dead) x += "<notehead>x</notehead>";
-            if (s.tieStop || s.tieStart || s.glide || s.bend || s.vib || s.pm || s.str !== undefined || s.dead || s.grace || s.item !== undefined) x += `<notations>${s.tieStop ? '<tied type="stop"/>' : ""}${s.tieStart ? '<tied type="start"/>' : ""}${s.glide ? '<slide type="start" number="1"/>' : ""}${technical(s)}</notations>`;
+            if (s.tieStop || s.tieStart || s.glide || s.bend || s.vib || s.pm || s.leg || s.str !== undefined || s.dead || s.grace || s.item !== undefined) x += `<notations>${s.tieStop ? '<tied type="stop"/>' : ""}${s.tieStart ? '<tied type="start"/>' : ""}${s.glide ? '<slide type="start" number="1"/>' : ""}${technical(s)}</notations>`;
             x += "</note>";
             o.push(x.replace("<note>", `<note dynamics="${((s.vel * 100) / 90).toFixed(1)}">`));
           });
@@ -417,6 +423,7 @@ export function importMusicXml(xml: string): Project {
     youtube: side?.youtube,
     mix: side?.mix,
     sources: side?.sources,
+    rigV: RIG_V, // the sidecar was brought up to date by fromSidecar
     tracks: [],
   };
   proj.name ||= "Imported";
@@ -444,12 +451,8 @@ export function importMusicXml(xml: string): Project {
       chain: s?.chain,
       eq: s?.eq,
       eqSolo: s?.eqSolo,
-      duck: s?.duck,
-      dry: s?.dry,
       kit: s?.kit,
-      sendR: s?.sendR,
-      sendD: s?.sendD,
-      fx: s?.fx,
+      attack: s?.attack,
       synth: s?.synth,
       drums: s?.drums,
       pads: s?.pads,

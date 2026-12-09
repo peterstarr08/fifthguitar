@@ -7,6 +7,10 @@ import type { BendPoint } from "./model";
  * voice's AudioBufferSourceNode private: a note can't change pitch once it has started. Here every note is
  * ONE buffer source whose `detune` is automated, so bends, slides and vibrato are continuous pitch curves
  * with no re-attack, which is what makes a guitar sound like a guitar.
+ *
+ * Natural attack (marked `// ATTACK`): a sample's pick spike is tamed (Pick / Fade-in / Bloom), hammer-ons and slurs from a tab lose
+ * their pick (Legato), fast notes are picked softer (Speed) and no two notes start alike (Human). Per track (`Track.attack`), on by
+ * default; `attack.on = false` plays the raw sample.
  */
 
 /** What the engine asks of a note beyond pitch / length / velocity. All times are seconds from the note's start. */
@@ -16,7 +20,20 @@ export interface Articulation {
   pm?: boolean; // palm mute
   /** Glide to `to` (MIDI) starting `at` seconds in and taking `len` seconds; the voice keeps sounding afterwards. */
   slide?: { to: number; at: number; len: number };
+  legato?: boolean; // ATTACK: this note is a hammer-on / pull-off / slur destination (from the tab): no pick
 }
+
+/** ATTACK: how a note starts. All 0..1 except `fade` (ms). */
+export interface Attack {
+  on: boolean;
+  level: number; // pick attack: 1 = the sample as is, lower = the pick spike (first ~60 ms after the sample's onset) is quieter
+  fade: number; // ms of fade-in from silence
+  bloom: number; // attack brightness: 0 = bright from the first instant, 1 = starts dark and opens
+  legato: number; // how much a tab-marked hammer-on / slur loses its pick (skips into the sample, softer, darker)
+  auto: number; // fast notes are picked softer: strength of the speed-dependent softening
+  human: number; // random variation of attack hardness / level / timing from note to note
+}
+export const ATTACK_DEFAULTS: Attack = { on: true, level: 0.3, fade: 3, bloom: 0.6, legato: 1, auto: 0.6, human: 0.4 };
 
 export interface PitchVoice {
   /** `dur` is how long the string is held (the note, plus a legato slide's target). */
@@ -25,6 +42,7 @@ export interface PitchVoice {
   dead(pitch: number, vel: number, time: number): void;
   stop(): void;
   dispose(): void;
+  setAttack(a: Attack): void; // ATTACK
 }
 
 const KIT = "MusyngKite"; // smplr's default kit, so the sound stays the same as before
@@ -86,6 +104,23 @@ async function decodeAll(ctx: BaseAudioContext, data: Record<string, string>): P
   return out;
 }
 
+/** ATTACK: seconds of (near) silence before a sample's pick spike, cached per buffer. */
+const onsets = new WeakMap<AudioBuffer, number>();
+function onsetOf(b: AudioBuffer): number {
+  let o = onsets.get(b);
+  if (o === undefined) {
+    const d = b.getChannelData(0);
+    const n = Math.min(d.length, Math.floor(b.sampleRate * 0.15));
+    let m = 0;
+    for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(d[i]));
+    let i = 0;
+    while (i < n && Math.abs(d[i]) < m * 0.1) i++;
+    o = i / b.sampleRate;
+    onsets.set(b, o);
+  }
+  return o;
+}
+
 /** Load a General MIDI soundfont instrument (e.g. "electric_guitar_clean") as a pitch-bendable voice. */
 export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode, cacheName: string, kit: string = KIT): Promise<PitchVoice> {
   const ctx = Tone.getContext().rawContext as unknown as AudioContext;
@@ -104,6 +139,9 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
   const releaseOf = plucked ? (isBass ? BASS_RELEASE : GUITAR_RELEASE) : RELEASE;
   const ringing = new Map<number, { src: AudioBufferSourceNode; env: GainNode; start: number; stopAt: number }>(); // last note per pitch
   const chord = { t: -1, n: 0 }; // notes that start together, to strum them
+  let A: Attack = ATTACK_DEFAULTS; // ATTACK
+  let curOnset = -1; // ATTACK: start of the current chord / note, and of the one before it (picking speed)
+  let prevOnset = -10;
 
   const voice: PitchVoice = {
     play(pitch, dur, vel, time, art) {
@@ -116,21 +154,50 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         }
         if (chord.n > 0) time += Math.min(STRUM_MAX, chord.n * STRUM_GAP) + Math.random() * 0.002;
       }
+      // ATTACK: how hard is this note picked? Fast notes and tab-marked slurs get less pick; everything gets a little variation.
+      if (time - curOnset > 0.015) {
+        prevOnset = curOnset;
+        curOnset = time;
+      }
+      let g0 = 1;
+      let fadeIn = 0;
+      let bloom = 0;
+      let skip = 0;
+      let velMul = 1;
+      if (A.on && plucked) {
+        const r = () => Math.random() * 2 - 1;
+        const fast = A.auto * Math.max(0, 1 - (time - prevOnset) / 0.25);
+        const slur = art?.legato ? A.legato : 0;
+        const soft = Math.max(slur, fast);
+        g0 = Math.min(1, (0.3 + 0.7 * A.level) * (1 - 0.6 * soft) * (1 + 0.15 * A.human * r()));
+        fadeIn = Math.max(0, (A.fade / 1000 + 0.006 * soft) * (1 + 0.4 * A.human * r()));
+        bloom = Math.max(A.bloom, 0.6 * soft);
+        skip = 0.016 * soft * (art?.legato ? 1 : 0.4); // past the spike, which lasts ~10 ms
+        velMul = (1 - 0.3 * soft) * (1 + 0.12 * A.human * r());
+        time += A.human * 0.003 * r();
+      }
       const root = nearest(pitch);
       // Every sample is identical, so repeated notes sound like a machine gun: nudge pitch (+-3 cents) and level (+-0.6 dB) a hair.
       const base = (pitch - root) * 100 + (plucked ? (Math.random() - 0.5) * 6 : 0);
       const src = ctx.createBufferSource();
       src.buffer = buffers.get(root)!;
+      const on0 = A.on && plucked ? onsetOf(src.buffer) : 0; // ATTACK: the envelope below is timed from the pick spike, not from sample start
       const velGain = (vel * vel) / 16129;
       const gain = ctx.createGain();
-      gain.gain.value = velGain * GAIN * (plucked ? 0.93 + Math.random() * 0.14 : 1);
+      gain.gain.value = velMul * velGain * GAIN * (plucked ? 0.93 + Math.random() * 0.14 : 1);
       const env = ctx.createGain();
       let tail: AudioNode = gain;
       if (plucked) {
         // soft playing is darker: the soundfont has one velocity layer, so roll the highs off with velocity
         const tone = ctx.createBiquadFilter();
         tone.type = "lowpass";
-        tone.frequency.value = 2200 + Math.pow(Math.min(127, vel) / 127, 1.4) * 13000;
+        const toneHz = 2200 + Math.pow(Math.min(127, vel) / 127, 1.4) * 13000;
+        tone.frequency.value = toneHz;
+        if (bloom > 0) {
+          // ATTACK: the pick click is bright; a softer attack starts dark and opens
+          tone.frequency.setValueAtTime(toneHz * (1 - 0.85 * bloom), time);
+          tone.frequency.setTargetAtTime(toneHz, time + on0 + 0.001, 0.03);
+        }
         tone.Q.value = 0.5;
         gain.connect(tone);
         tail = tone;
@@ -145,7 +212,19 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         tail = filt;
       }
       src.connect(gain);
-      tail.connect(env).connect(bus.input as unknown as AudioNode);
+      const atk = ctx.createGain(); // ATTACK: the note's opening envelope
+      if (A.on && plucked) {
+        // timed from where the sound really starts: a short fade-in on the spike, hold it down ~12 ms, then back to full over 50 ms
+        const o = time + on0;
+        atk.gain.setValueAtTime(1, time);
+        atk.gain.setValueAtTime(fadeIn > 0.0005 ? 0 : g0, o);
+        if (fadeIn > 0.0005) atk.gain.linearRampToValueAtTime(g0, o + fadeIn);
+        if (g0 < 1) {
+          atk.gain.setValueAtTime(g0, o + fadeIn + 0.012);
+          atk.gain.linearRampToValueAtTime(1, o + fadeIn + 0.062);
+        }
+      }
+      tail.connect(atk).connect(env).connect(bus.input as unknown as AudioNode);
 
       // pitch: a piecewise-linear curve in cents. Tone hands us a wrapped context whose sources can lack `detune`,
       // so fall back to playbackRate, where an exponential ramp is exactly linear in cents.
@@ -190,7 +269,8 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
       env.gain.setValueAtTime(1, end);
       if (expo) env.gain.setTargetAtTime(0, end, rel / 3.5); // exponential damp
       else env.gain.linearRampToValueAtTime(0, end + rel);
-      src.start(time);
+      if (skip > 0) src.start(time + on0, Math.min(on0 + skip, (src.buffer?.duration ?? 1) * 0.4)); // same moment as before, minus the first ms of the spike
+      else src.start(time); // ATTACK: skip past the pick for slurs
       src.stop(end + rel * (expo ? 1.6 : 1));
       if (plucked) {
         // a string can only sound once: replaying a pitch, or playing a close neighbour (same string = legato / hammer-on
@@ -220,6 +300,7 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         if (tail !== gain && tail !== filt) tail.disconnect();
         filt?.disconnect();
         env.disconnect();
+        atk.disconnect();
         lfo?.disconnect();
       };
       /** Let go early (a held key): fade out over the release time. */
@@ -260,6 +341,9 @@ export async function loadPitchVoice(instrument: string, out: Tone.ToneAudioNode
         out.disconnect();
       };
       src.start(time);
+    },
+    setAttack(a) {
+      A = a;
     },
     stop() {
       const now = ctx.currentTime;

@@ -5,6 +5,7 @@ import { buildDevice, chainOf, type Built } from "./fxchain";
 import { createVoice, type Voice } from "./instruments";
 import { PATCHES, type Patch } from "./synth";
 import { GM_PADS, MIX_DEFAULT, PPQ, barTicks, beatTicks, clipTps, fadeCurve, itemFactor, ownerOf, srcLen, ticksPerSec, totalTicks, withCrossfades, type FadeShape, type FxDevice, type Note, type Track } from "./model";
+import { ATTACK_DEFAULTS } from "./sampler";
 import type { Store } from "./store";
 
 interface Strip {
@@ -12,23 +13,23 @@ interface Strip {
   voice: Voice | null;
   key: string; // kind/preset the current voice was built for
   sampSig?: string; // the drum sample files last applied to the voice
+  attackSig?: string; // the attack settings last applied to the voice
   padSig?: string; // the drum pads last applied to the voice
   drumSig?: string; // the drum tweaks last applied to the voice
   patchSig?: string; // the synth patch last applied to the voice
-  dry?: boolean; // whether the voice is currently playing without its own reverb / delay / chorus
-  sendR: Tone.Gain; // post-fader sends into the shared reverb / delay buses
-  sendD: Tone.Gain;
   meter: Tone.Meter;
   token: number; // guards against a stale async load finishing after a preset change
-  duck: Tone.Gain; // voices feed this; kick-keyed gain dips (sidechain) are scheduled on it
-  chain: Built[]; // the live effect devices, in order (the EQ is not in here: it is the strip's own eqIn / filters)
+  input: Tone.Gain; // the source (voice + audio clips) feeds this; the chain starts here
+  chain: Built[]; // the live effect devices, in order (the EQ is not in here: it is the strip's own eqIn / filters; duck devices are)
   chainSig?: string; // ids + types of the active devices the wiring was built for
   chainToken: number;
   chainP: Map<number, string>; // last parameter values pushed to each device
   // audio tracks only
   eqIn?: Tone.Gain;
+  eqOut?: Tone.Gain; // stable end of the EQ block (the band filters between eqIn and eqOut come and go with the band count)
   filters?: Tone.Filter[];
-  analyser?: Tone.Analyser;
+  analyser?: Tone.Analyser; // after the EQ
+  preAnalyser?: Tone.Analyser; // before the EQ, made the first time the EQ editor asks for it
   eqKey?: string;
   wasMute?: boolean;
 }
@@ -61,7 +62,8 @@ function isSlideTarget(n: Note[], i: number) {
   return false;
 }
 
-const DUCK_RELEASE = 0.25; // seconds for a ducked track to come back up after a kick
+/** EQ cut slope (true dB / octave) -> Tone.Filter rolloff. */
+const SLOPE_ROLLOFF: Record<number, -12 | -24 | -48 | -96> = { 12: -12, 24: -24, 36: -48, 48: -96 };
 const RENDER_PRE = 0.05; // silence before the first note of an offline render (cut off again)
 const RENDER_STEP = 0.5; // an offline render pauses this often (audio seconds) to get its next notes
 const RENDER_AHEAD = RENDER_STEP + 0.25; // how far past each pause notes are created
@@ -83,11 +85,6 @@ export class Engine {
   /** Everything feeds this (master fader), then the limiter. */
   private master = new Tone.Volume(0).connect(this.limiter);
   private masterMeter = new Tone.Meter({ smoothing: 0.85 });
-  /** Shared send effects: tracks send into them post-fader; their returns go to the master. */
-  private revBus = new Tone.Reverb({ decay: MIX_DEFAULT.revSize, wet: 1 });
-  private revRet = new Tone.Gain(1).connect(this.master);
-  private delBus = new Tone.FeedbackDelay({ delayTime: MIX_DEFAULT.delayTime, feedback: MIX_DEFAULT.delayFeedback, wet: 1 });
-  private delRet = new Tone.Gain(1).connect(this.master);
   private mixSig = "";
   private click = new Tone.Synth({ oscillator: { type: "square" }, envelope: { attack: 0.001, decay: 0.03, sustain: 0, release: 0.01 } }).connect(
     new Tone.Gain(0.25).connect(this.master),
@@ -120,8 +117,6 @@ export class Engine {
       else if (kind === "project") this.clipsChanged(); // keep the signatures current while stopped
     });
     this.limiter.connect(this.masterMeter);
-    this.revBus.connect(this.revRet);
-    this.delBus.connect(this.delRet);
     this.sync();
   }
 
@@ -149,14 +144,8 @@ export class Engine {
     const m = { ...MIX_DEFAULT, ...this.store.project.mix };
     const sig = JSON.stringify(m);
     if (sig === this.mixSig) return;
-    const prev = this.mixSig ? (JSON.parse(this.mixSig) as typeof m) : null;
     this.mixSig = sig;
     this.master.volume.value = m.master;
-    if (!prev || prev.revSize !== m.revSize) this.revBus.decay = m.revSize;
-    this.revRet.gain.value = m.revWet;
-    this.delBus.delayTime.value = m.delayTime;
-    this.delBus.feedback.value = m.delayFeedback;
-    this.delRet.gain.value = m.delayWet;
   }
 
   // ---- tracks ----
@@ -171,23 +160,17 @@ export class Engine {
       let s = this.strips.get(t.id);
       if (!s) {
         const channel = new Tone.Channel().connect(this.master);
-        const duck = new Tone.Gain(1);
-        const sendR = new Tone.Gain(0).connect(this.revBus);
-        const sendD = new Tone.Gain(0).connect(this.delBus);
+        const input = new Tone.Gain(1);
         const meter = new Tone.Meter({ smoothing: 0.85 });
-        channel.connect(sendR);
-        channel.connect(sendD);
         channel.connect(meter);
-        s = { channel, duck, voice: null, key: "", token: 0, chain: [], chainToken: 0, chainP: new Map(), sendR, sendD, meter };
-        // every track has the 8-band EQ: voice -> duck -> insert FX -> EQ -> channel (songs enter at the EQ directly)
+        s = { channel, input, voice: null, key: "", token: 0, chain: [], chainToken: 0, chainP: new Map(), meter };
+        // every strip has the 8-band EQ block; rebuildChain wires source -> devices (the EQ wherever its device sits) -> channel
         this.buildEq(s);
-        duck.connect(s.eqIn!);
+        input.connect(s.eqIn!);
         this.strips.set(t.id, s);
       }
       s.channel.volume.value = t.vol;
       s.channel.pan.value = t.pan;
-      s.sendR.gain.value = t.sendR ?? 0;
-      s.sendD.gain.value = t.sendD ?? 0;
       const muted = anySolo ? !t.solo : t.mute;
       s.channel.mute = muted;
       this.applyEq(t, s);
@@ -205,15 +188,19 @@ export class Engine {
           s.patchSig = undefined;
           s.drumSig = undefined;
           s.sampSig = undefined;
+          s.attackSig = undefined;
           this.store.loading.delete(t.id);
         }
         continue;
       }
       const key = `${t.kind}/${t.preset}/${t.kit ?? ""}`;
       if (s.key !== key) this.await(this.load(t, s, key));
-      else if (s.voice?.setDry && !!s.dry !== !!t.dry) {
-        s.dry = !!t.dry;
-        s.voice.setDry(s.dry);
+      if (s.key === key && s.voice?.setAttack) {
+        const sig = JSON.stringify(t.attack ?? null);
+        if (sig !== s.attackSig) {
+          s.attackSig = sig;
+          s.voice.setAttack(t.attack ?? ATTACK_DEFAULTS);
+        }
       }
       if (s.key === key && s.voice?.setPads) {
         const sig = JSON.stringify(t.pads ?? null);
@@ -252,12 +239,12 @@ export class Engine {
       s.voice?.dispose();
       s.filters?.forEach((f) => f.dispose());
       s.eqIn?.dispose();
+      s.eqOut?.dispose();
       s.analyser?.dispose();
+      s.preAnalyser?.dispose();
       s.chainToken++;
       s.chain.forEach((b) => b.nodes.forEach((n) => n.dispose()));
-      s.duck.dispose();
-      s.sendR.dispose();
-      s.sendD.dispose();
+      s.input.dispose();
       s.meter.dispose();
       s.channel.dispose();
       this.strips.delete(id);
@@ -267,7 +254,7 @@ export class Engine {
 
   /**
    * Keep the strip's effect chain in step with the track: rebuild the wiring when devices are added / removed / reordered /
-   * bypassed (voice -> duck -> device 1 -> ... -> channel, the EQ being the strip's own filter block wherever its device sits),
+   * bypassed (source -> device 1 -> ... -> channel, the EQ being the strip's own filter block wherever its device sits),
    * and just push new parameter values otherwise so dragging a slider never glitches.
    */
   private applyChain(t: Track, s: Strip) {
@@ -304,11 +291,11 @@ export class Engine {
       }
     }
     if (token !== s.chainToken) return void made.forEach((b) => b.nodes.forEach((n) => n.dispose()));
-    const eqOut = s.filters![s.filters!.length - 1];
-    s.duck.disconnect();
+    const eqOut = s.eqOut!;
+    s.input.disconnect();
     old.forEach((b) => b.output.disconnect());
     eqOut.disconnect();
-    let prev: Tone.ToneAudioNode = s.duck;
+    let prev: Tone.ToneAudioNode = s.input;
     for (const d of active) {
       const seg = d.type === "eq" ? { input: s.eqIn!, output: eqOut } : built.get(d.id)!;
       prev.connect(seg.input);
@@ -327,49 +314,81 @@ export class Engine {
     }
   }
 
+  /** Put every duck device back at full level (transport stopped or re-anchored). */
   private resetDuck() {
     this.strips.forEach((s) => {
-      s.duck.gain.cancelScheduledValues(0);
-      s.duck.gain.value = 1;
+      for (const b of s.chain) {
+        if (b.type !== "duck") continue;
+        const g = (b.input as Tone.Gain).gain;
+        g.cancelScheduledValues(0);
+        g.value = 1;
+      }
     });
   }
 
+  /** The strip's EQ block: eqIn -> one filter per band -> eqOut (no bands = a straight wire), with an analyser after it. */
   private buildEq(s: Strip) {
     s.eqIn = new Tone.Gain(1);
-    s.filters = Array.from({ length: 8 }, () => new Tone.Filter({ type: "peaking", frequency: 1000, gain: 0 }));
-    s.eqIn.chain(...s.filters, s.channel);
-    s.analyser = new Tone.Analyser("fft", 2048);
-    s.analyser.smoothing = 0.8;
-    s.filters[s.filters.length - 1].connect(s.analyser);
+    s.eqOut = new Tone.Gain(1);
+    s.filters = [];
+    s.eqIn.connect(s.eqOut);
+    s.eqOut.connect(s.channel);
+    s.analyser = new Tone.Analyser("fft", 4096);
+    s.analyser.smoothing = 0.6;
+    s.eqOut.connect(s.analyser);
+  }
+
+  /** Make the block hold exactly `n` band filters (only when the band count changed). */
+  private eqFilters(s: Strip, n: number) {
+    if (s.filters!.length === n) return;
+    s.eqIn!.disconnect();
+    s.filters!.forEach((f) => f.dispose());
+    s.filters = Array.from({ length: n }, () => new Tone.Filter({ type: "peaking", frequency: 1000, gain: 0 }));
+    s.eqIn!.chain(...s.filters, s.eqOut!);
+    if (s.preAnalyser) s.eqIn!.connect(s.preAnalyser);
   }
 
   private applyEq(t: Track, s: Strip) {
     const eq = t.eq ?? flatEq();
-    const solo = t.eqSolo ?? -1;
+    const solo = t.eqSolo !== undefined && t.eqSolo < eq.length ? t.eqSolo : -1;
     const key = JSON.stringify([eq, solo]);
     if (key === s.eqKey || !s.filters) return;
     s.eqKey = key;
+    this.eqFilters(s, eq.length);
     eq.forEach((b, i) => {
       const f = s.filters![i];
-      const setRolloff = (r: -12 | -24 | -48) => {
+      const setRolloff = (r: -12 | -24 | -48 | -96) => {
         if (f.rolloff !== r) f.rolloff = r;
       };
-      if (solo >= 0 && i === solo) {
+      if (i === solo) {
+        // audition: hear only this band's slice of the spectrum
         setRolloff(-12);
-        f.set({ type: "bandpass", frequency: b.freq, Q: Math.max(b.q, 1.5) });
+        f.set({ type: "bandpass", frequency: Math.min(20000, Math.max(10, b.freq || 1000)), Q: Math.max(b.q || 0, 1.5) });
       } else if (solo >= 0 || !b.on) {
         setRolloff(-12);
         f.set({ type: "peaking", gain: 0 }); // transparent
       } else {
         const hl = b.type === "highpass" || b.type === "lowpass";
-        setRolloff(hl ? (-b.slope as -12 | -24 | -48) : -12);
-        f.set({ type: b.type, frequency: b.freq, Q: b.q, gain: b.gain });
+        // Tone.Filter cascades 1 / 2 / 3 / 4 biquads for -12 / -24 / -48 / -96, i.e. 12 / 24 / 36 / 48 dB per octave
+        setRolloff(hl ? SLOPE_ROLLOFF[b.slope] ?? -24 : -12);
+        // Tone rejects Q < 0 (and non-finite values throw inside the scheduler): never pass a band value it would refuse
+        const fin = (v: number, d: number) => (Number.isFinite(v) ? v : d);
+        f.set({ type: b.type, frequency: Math.min(20000, Math.max(10, fin(b.freq, 1000))), Q: Math.max(0.0001, fin(b.q, 1)), gain: Math.max(-40, Math.min(40, fin(b.gain, 0))) });
       }
     });
   }
 
-  analyser(trackId: number) {
-    return this.strips.get(trackId)?.analyser ?? null;
+  /** The spectrum after the EQ (`post`) or before it (`pre`, created on first use). */
+  analyser(trackId: number, which: "pre" | "post" = "post") {
+    const s = this.strips.get(trackId);
+    if (!s) return null;
+    if (which === "post") return s.analyser ?? null;
+    if (!s.preAnalyser && s.eqIn && !rendering) {
+      s.preAnalyser = new Tone.Analyser("fft", 4096);
+      s.preAnalyser.smoothing = 0.6;
+      s.eqIn.connect(s.preAnalyser);
+    }
+    return s.preAnalyser ?? null;
   }
 
   /** Combined EQ magnitude response (linear) at `n` log-spaced points from 20 Hz to 20 kHz. */
@@ -448,7 +467,7 @@ export class Engine {
             : new Tone.GrainPlayer({ url: data.buffer, playbackRate: rate, grainSize: 0.1, overlap: 0.05 });
         const g = new Tone.Gain(0);
         p.connect(g);
-        g.connect(s.duck); // songs go through the track's insert FX, then its EQ
+        g.connect(s.input); // clips are a source like the voice: they go through the whole rig
         // gain + fades (fades are in source seconds, so they last fade / rate on the timeline)
         const fi = Math.min(c.fadeIn, c.len);
         const fo = Math.min(c.fadeOut, c.len);
@@ -496,14 +515,13 @@ export class Engine {
     try {
       const pat = this.patchOf(t);
       s.patchSig = pat ? JSON.stringify(pat) : undefined;
-      const v = await createVoice(t.kind, t.preset, s.duck, pat, t.kit);
+      const v = await createVoice(t.kind, t.preset, s.input, pat, t.kit);
       if (token !== s.token) return v.dispose();
       s.voice = v;
       s.drumSig = undefined;
       s.padSig = undefined;
       s.sampSig = undefined;
-      s.dry = !!t.dry;
-      if (s.dry) v.setDry?.(true);
+      s.attackSig = undefined;
     } finally {
       if (token === s.token && !this.offline) {
         this.store.loading.delete(t.id);
@@ -681,7 +699,6 @@ export class Engine {
     await this.built();
     this.sync();
     await this.built();
-    await this.revBus.ready;
   }
 
   /** Offline copy: anchor tick `from` just after the start and put the audio clips on the timeline. */
@@ -794,7 +811,7 @@ export class Engine {
               const noteSec = dur * spt;
               const len = Math.min(0.18, Math.max(0.05, noteSec * 0.3));
               const total = (Math.max(target.tick + target.dur, note.tick + dur) - note.tick) * spt;
-              voice.trigger(note.pitch, total, vel, time(note.tick), { bend: note.bend, vib: note.vib, pm: note.pm, slide: { to: target.pitch, at: Math.max(0, noteSec - len), len } });
+              voice.trigger(note.pitch, total, vel, time(note.tick), { bend: note.bend, vib: note.vib, pm: note.pm, legato: note.leg, slide: { to: target.pitch, at: Math.max(0, noteSec - len), len } });
             } else {
               // no pitch control (synths): step chromatically toward the target over this note's length
               const delta = target.pitch - note.pitch;
@@ -806,7 +823,7 @@ export class Engine {
             }
             continue;
           }
-          voice.trigger(note.pitch, dur * spt, vel, time(note.tick), bendable && (note.bend || note.vib || note.pm) ? { bend: note.bend, vib: note.vib, pm: note.pm } : undefined);
+          voice.trigger(note.pitch, dur * spt, vel, time(note.tick), bendable && (note.bend || note.vib || note.pm || note.leg) ? { bend: note.bend, vib: note.vib, pm: note.pm, legato: note.leg } : undefined);
         }
       }
     }
@@ -834,22 +851,28 @@ export class Engine {
               else voice.trigger(n.pitch, 0.03, vel * 0.3, time(tick));
             } else {
               const bendable = !!voice.bendable;
-              voice.trigger(n.pitch, dur * spt, vel, time(tick), bendable && (n.bend || n.vib || n.pm) ? { bend: n.bend, vib: n.vib, pm: n.pm } : undefined);
+              voice.trigger(n.pitch, dur * spt, vel, time(tick), bendable && (n.bend || n.vib || n.pm || n.leg) ? { bend: n.bend, vib: n.vib, pm: n.pm, legato: n.leg } : undefined);
             }
           }
         }
       }
     }
     if (kicks.length) {
+      // sidechain: every duck device dips on each kick of a drum track, then swells back over its release
       for (const t of p.tracks) {
-        const depth = t.duck ?? 0;
         const s = this.strips.get(t.id);
-        if (!s || depth <= 0 || t.kind === "drums") continue;
-        const g = s.duck.gain;
-        for (const at of kicks) {
-          g.setValueAtTime(1, at);
-          g.linearRampToValueAtTime(1 - depth, at + 0.01);
-          g.setTargetAtTime(1, at + 0.01, DUCK_RELEASE / 3);
+        if (!s) continue;
+        for (const d of chainOf(t)) {
+          if (d.type !== "duck" || !d.on) continue;
+          const b = s.chain.find((x) => x.id === d.id);
+          const depth = d.p.depth ?? 0.5;
+          if (!b || depth <= 0) continue;
+          const g = (b.input as Tone.Gain).gain;
+          for (const at of kicks) {
+            g.setValueAtTime(1, at);
+            g.linearRampToValueAtTime(1 - depth, at + 0.01);
+            g.setTargetAtTime(1, at + 0.01, (d.p.release ?? 0.25) / 3);
+          }
         }
       }
     }
@@ -873,18 +896,17 @@ export class Engine {
       s.voice?.dispose();
       s.filters?.forEach((f) => f.dispose());
       s.eqIn?.dispose();
+      s.eqOut?.dispose();
       s.analyser?.dispose();
+      s.preAnalyser?.dispose();
       s.chainToken++;
       s.chain.forEach((b) => b.nodes.forEach((n) => n.dispose()));
-      s.duck.dispose();
+      s.input.dispose();
+      s.meter.dispose();
       s.channel.dispose();
     });
     this.strips.clear();
     this.click.dispose();
-    this.revBus.dispose();
-    this.revRet.dispose();
-    this.delBus.dispose();
-    this.delRet.dispose();
     this.masterMeter.dispose();
     this.master.dispose();
     this.limiter.dispose();

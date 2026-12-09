@@ -435,60 +435,6 @@
   inset: 0;
 }
 
-.cp-eq {
-  height: 250px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  background: var(--cp-bg);
-}
-.cp-eq-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 10px;
-  background: var(--cp-raised);
-  border-bottom: 1px solid var(--cp-border);
-}
-.cp-eq-bar label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.cp-eq-bar input[type="number"] {
-  width: 64px;
-}
-.cp-eq-bar .sep {
-  width: 1px;
-  height: 18px;
-  background: var(--cp-border);
-  margin: 0 2px;
-}
-.cp-band-chip {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: #15171c;
-  font-weight: 700;
-  font-size: 11px;
-}
-.cp-eq-plot {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  touch-action: none;
-}
-.cp-eq-plot canvas {
-  position: absolute;
-  inset: 0;
-}
 
 /* song tempo / alignment panel */
 .cp-song,
@@ -1419,32 +1365,6 @@
 .cp-mx-name.static {
   cursor: default;
 }
-.cp-mx-sel {
-  display: grid;
-  gap: 4px;
-}
-.cp-mx-sel select {
-  width: 100%;
-  min-width: 0;
-}
-.cp-mx-sends {
-  display: grid;
-  gap: 2px;
-}
-.cp-mx-row {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 30px;
-  align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  color: var(--dim);
-}
-.cp-mx-row em {
-  font-style: normal;
-  text-align: right;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
 .cp-mx-fader {
   flex: 1;
   min-height: 90px;
@@ -1490,68 +1410,14 @@
   justify-content: center;
   gap: 6px;
 }
-.cp-mx-buses {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: none;
-  width: 210px;
-}
-.cp-mx-bus {
-  display: grid;
-  gap: 3px;
-  padding: 8px 10px;
-  background: var(--cp-panel);
-  border: 1px solid var(--cp-border);
-  border-radius: 6px;
-}
-.cp-mx-bus h4 {
-  margin: 0 0 2px;
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.cp-mx-bus .cp-mx-row {
-  grid-template-columns: 44px minmax(0, 1fr) 40px;
-}
 .cp-mx-master {
   --c: #f5b942;
   margin-left: auto;
-}
-.cp-mx-ghost {
-  height: var(--h, 28px);
 }
 .cp-mx-strip {
   padding-top: 8px;
 }
 
-.cp-fxsw {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.cp-fxsw button {
-  min-width: 0;
-  padding: 3px 11px;
-  color: var(--dim);
-}
-.cp-fxsw button.on {
-  border-color: var(--amber);
-  color: var(--amber);
-}
-.cp-space {
-  width: 100%;
-  min-width: 0;
-  padding: 3px 6px;
-  font-size: 11px;
-  color: var(--dim);
-}
-.cp-space.on {
-  border-color: var(--amber);
-  color: var(--amber);
-}
 .cp-edit-sound {
   white-space: nowrap;
   display: inline-flex;
@@ -1746,89 +1612,7 @@
   position: relative;
 }
 
-/* ======== effect chain panel ======== */
-.cp-fx {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--cp-bg);
-}
-.cp-fx-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 14px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--cp-border);
-}
-.cp-fx-bar label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dim);
-}
-.cp-fx-row {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 0;
-  padding: 14px;
-  overflow: auto;
-}
-.cp-fx-flow {
-  display: flex;
-  align-items: flex-start;
-}
-.cp-fx-arrow {
-  align-self: center;
-  padding: 0 6px;
-  color: var(--dim);
-  font-size: 20px;
-}
-.cp-fx-end {
-  flex: none;
-  align-self: center;
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  max-width: 90px;
-  border: 1px dashed var(--cp-border);
-  border-radius: 8px;
-  font-size: 12px;
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cp-fx-end small {
-  color: var(--dim);
-  font-size: 10px;
-}
-.cp-fx-dev {
-  width: 212px;
-  flex: none;
-  display: grid;
-  gap: 8px;
-  padding: 8px 10px 10px;
-  background: var(--cp-panel);
-  border: 1px solid var(--cp-border);
-  border-radius: 8px;
-}
-.cp-fx-dev.off {
-  opacity: 0.55;
-}
-.cp-fx-dev header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12.5px;
-}
-.cp-fx-dev header .cp-mini:first-child {
-  width: 34px;
-}
+/* ======== parameter sliders (drum panel) ======== */
 .cp-fx-pars {
   display: grid;
   gap: 6px;
@@ -1850,16 +1634,6 @@
 .cp-fx-par input[type="range"] {
   min-width: 0;
   width: 100%;
-}
-.cp-fx-eq {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-.cp .cp-fxbtn {
-  width: 100%;
-  height: 26px;
-  font-size: 12px;
 }
 
 /* ---- keyboard player readout ---- */
@@ -1939,8 +1713,6 @@
 .cp .cp-empty p { margin: 0 0 6px; max-width: 460px; font-size: 13px; line-height: 1.5; }
 
 /* ---- instrument card at the head of the FX chain ---- */
-.cp-fx-inst { min-width: 210px; }
-.cp-fx-inst .cp-fx-pars select { width: 100%; }
 
 /* ---- drum rack pads ---- */
 .cp-seg-wrap { flex-wrap: wrap; max-width: 330px; }
@@ -1995,3 +1767,17 @@
   height: 12px;
   border-radius: 3px;
 }
+
+/* ---- effect presets + attack card ---- */
+.cp-fx-presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.cp-fx-presets select { min-width: 0; max-width: 150px; }
+.cp-fx-save { display: inline-flex; gap: 4px; align-items: center; }
+.cp-fx-save input[type="text"] { width: 120px; min-width: 0; }
+.cp-fx-presets .cp-mini { width: auto; padding: 0 7px !important; white-space: nowrap; }
+.cp-fx-presets select { flex: 1 1 110px; max-width: 190px; }
+
+/* ---- mixer strip: the track's rig at a glance (opens the rig) + pan dial ---- */
+.cp .cp-mx-rig { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; height: auto; min-height: 40px; padding: 4px 7px; text-align: left; }
+.cp .cp-mx-rig b { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+.cp .cp-mx-rig span { max-width: 100%; font-size: 11px; line-height: 1.3; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cp-mx-pan { display: flex; justify-content: center; }

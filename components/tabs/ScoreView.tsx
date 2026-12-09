@@ -298,6 +298,9 @@ export default function ScoreView({ editor }: { editor: Editor }) {
       playPause() {
         if (!api.isReadyForPlayback) return editor.notify(`Sounds are still loading (${editor.soundProgress}%).`);
         if (editor.playing) return api.pause();
+        // A note preview counts as playing inside alphaTab, which would make it ignore play()
+        clearTimeout(previewTimer);
+        api.pause();
         applyTransport();
         applyMixer();
         const range = selectedRange();

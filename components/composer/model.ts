@@ -1,3 +1,4 @@
+import type { Attack } from "./sampler";
 import type { Patch } from "./synth";
 // Project data model. Time is in ticks (PPQ per quarter note) so tempo changes never move notes.
 
@@ -18,6 +19,7 @@ export interface Note {
   fret?: number; // fret as printed in the tab, counted from the capo (0 = open / the capo itself)
   dead?: boolean; // dead (muted, x) note: a percussive scratch, not a pitch
   item?: number; // id of the MIDI item that owns this note (items may overlap, so range alone is ambiguous)
+  leg?: boolean; // hammer-on / pull-off / slur destination: played without a pick (see Attack in sampler.ts)
   grace?: "before" | "on"; // grace note: before = acciaccatura (steals from the previous note), on = appoggiatura (steals from the next)
 }
 
@@ -54,13 +56,14 @@ export interface DrumTweak {
 /** What instrument a track carries: its MIDI makes sound through it. "none" = an empty / audio-only track (MIDI on it is silent). */
 export type TrackKind = "guitar" | "synth" | "bass" | "drums" | "none";
 
-export type EqType = "highpass" | "lowshelf" | "peaking" | "highshelf" | "lowpass";
+export type EqType = "highpass" | "lowshelf" | "peaking" | "highshelf" | "lowpass" | "notch" | "bandpass";
+/** One band of a track's EQ (`Track.eq`, any number of them, edited in the rig's EQ device). */
 export interface EqBand {
   type: EqType;
   freq: number; // Hz
   gain: number; // dB (shelf/peaking only)
   q: number;
-  slope: 12 | 24 | 48; // dB/oct, highpass/lowpass only
+  slope: 12 | 24 | 36 | 48; // dB/oct, highpass/lowpass only (2, 4, 6 or 8 poles)
   on: boolean;
 }
 
@@ -281,13 +284,18 @@ export interface YouTubeRef {
   vol: number; // 0..100
 }
 
-/** One effect in a track's chain (Ableton-style device). Order in the chain = order the sound passes through them. */
-export type FxType = "eq" | "comp" | "drive" | "filter" | "chorus" | "phaser" | "delay" | "reverb" | "widen" | "autofilter";
+/**
+ * One block in a track's rig (Axe-FX / Ableton-style device). Order in the chain = order the sound passes through them:
+ * source (the instrument, always dry) -> devices -> channel. All processing lives here; voices add no effects of their own.
+ */
+export type FxType = "eq" | "comp" | "amp" | "cab" | "drive" | "filter" | "chorus" | "phaser" | "delay" | "reverb" | "widen" | "autofilter" | "duck";
 export interface FxDevice {
   id: number;
   type: FxType;
   on: boolean; // false = bypassed
   p: Record<string, number>; // parameter values by key (see FX_DEFS in fxchain.ts); an "eq" device uses Track.eq instead
+  /** Put there by the instrument preset (`presetChain` in rig.ts); swapped for the new preset's devices on a preset change until you edit it. */
+  from?: "preset";
 }
 
 export interface Track {
@@ -308,10 +316,6 @@ export interface Track {
   eq?: EqBand[];
   eqSolo?: number; // index of the band being auditioned, if any
   kit?: string; // which General MIDI soundfont the sampled sound comes from ("MusyngKite" default | "FluidR3_GM" | "FatBoy"); see SOUND_KITS in instruments.ts
-  dry?: boolean; // play without the sound's own reverb / delay / chorus (the mixer's "Built-in FX" switch)
-  sendR?: number; // send to the shared reverb bus, 0..1
-  sendD?: number; // send to the shared delay bus, 0..1
-  duck?: number; // sidechain ducking depth on every kick, 0..1 (off when 0/undefined)
   /** Drum sound tweaks per pad (key = the pad's note); a missing field is the kit's default. */
   drums?: Record<number, DrumTweak>;
   /** The drum rack's pads (note -> sound). Absent = the General MIDI set (`GM_PADS`); the first edit makes a copy. */
@@ -319,12 +323,12 @@ export interface Track {
   /** "My Kit": drums replaced by the user's own sample files (key = drum pitch; the audio lives in IndexedDB). */
   drumSamples?: Record<number, { key: string; name: string }>;
   synth?: { base: string; patch: Patch }; // edited copy of the synth-engine preset `base` (ignored once the track's preset changes)
-  fx?: string; // legacy insert-effect preset name; only read while `chain` is absent (see chainOf in fxchain.ts)
-  /** The effect chain (voice -> chain -> channel). Absent = derived from `fx` plus a trailing EQ; the first edit makes it real. */
+  /** The effect chain (source -> chain -> channel). Absent = derived from the instrument preset (`presetChain`) plus a trailing EQ; the first edit makes it real. */
   chain?: FxDevice[];
   hidden?: boolean; // not drawn on the roll (the sound is unaffected)
   tuning?: number[]; // open-string MIDI pitches, highest string first (tab order); default by kind, see fretting.ts
   capo?: number; // capo fret, 0 / undefined = none
+  attack?: Attack; // how plucked guitar / bass notes start (absent = ATTACK_DEFAULTS)
 }
 
 export interface Project {
@@ -339,19 +343,16 @@ export interface Project {
   tracks: Track[];
   /** The imported audio files clips refer to, by content key. Absent in old projects until `migrateProject` runs. */
   sources?: Record<string, Source>;
-  /** Master section: output level (dB) and the two shared send effects. Absent = defaults (see MIX_DEFAULT). */
+  /** Master section. Absent = defaults (see MIX_DEFAULT). */
   mix?: Mix;
+  /** Rig format version: absent = saved before sources were made dry (see `migrateRig` in rig.ts). */
+  rigV?: number;
 }
 
 export interface Mix {
   master: number; // dB
-  revSize: number; // reverb bus decay, seconds
-  revWet: number; // reverb bus return level 0..1
-  delayTime: number; // seconds
-  delayFeedback: number; // 0..0.9
-  delayWet: number; // delay bus return level 0..1
 }
-export const MIX_DEFAULT: Mix = { master: 0, revSize: 2.8, revWet: 1, delayTime: 0.3, delayFeedback: 0.4, delayWet: 1 };
+export const MIX_DEFAULT: Mix = { master: 0 };
 
 export const DRUM_ROWS = [
   { pitch: 49, name: "Crash" },
@@ -535,5 +536,9 @@ export function defaultProject(): Project {
     bars: 8,
     tracks: [],
     sources: {},
+    rigV: RIG_V,
   };
 }
+
+/** The current rig format (see `Project.rigV`). */
+export const RIG_V = 3;
