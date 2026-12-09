@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { pageMetadata } from "@/lib/seo";
+import LookSettings from "@/components/LookSettings";
 import "./landing.css";
 
 export const metadata: Metadata = pageMetadata(
@@ -36,6 +37,7 @@ const tools = [
 export default function Home() {
   return (
     <main className="landing">
+      <div className="landing-look"><LookSettings /></div>
       <section className="hero">
         <h1>Fifth Guitar</h1>
         <p className="tagline">Practice tools for guitarists, built around the songs you actually want to learn.</p>

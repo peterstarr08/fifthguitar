@@ -1,5 +1,7 @@
 "use client";
 
+import { P } from "./theme";
+import { subscribeLook } from "@/lib/look";
 import { useEffect, useRef } from "react";
 import { GUTTER, type Note } from "./model";
 import type { Store } from "./store";
@@ -56,9 +58,9 @@ export default function VelocityLane({ store }: { store: Store }) {
 
     const draw = () => {
       const t = store.track;
-      g.fillStyle = "#15171c";
+      g.fillStyle = P.bg;
       g.fillRect(0, 0, W, H);
-      g.strokeStyle = "#232730";
+      g.strokeStyle = P.raised;
       g.lineWidth = 1;
       g.beginPath();
       for (const v of [32, 64, 96, 127]) {
@@ -85,14 +87,14 @@ export default function VelocityLane({ store }: { store: Store }) {
           g.fill();
         }
       } else {
-        g.fillStyle = "#8b93a3";
+        g.fillStyle = P.dim;
         g.font = "11px Inter, sans-serif";
         g.fillText(t.hidden ? "This track is hidden. Show it (eye icon, H) to edit velocities." : "Imported audio has no notes. Pick an instrument track to edit velocity.", GUTTER + 12, H / 2);
       }
       g.lineWidth = 1;
-      g.fillStyle = "#1b1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, GUTTER, H);
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       g.textBaseline = "middle";
       for (const v of [127, 64, 1]) g.fillText(String(v), 8, Math.min(H - 8, yOfVel(v) + (v === 127 ? 8 : 0)));
@@ -183,7 +185,12 @@ export default function VelocityLane({ store }: { store: Store }) {
         draw();
       }
     };
-    const unsub = store.subscribe(() => (dirty = true));
+    const unsub0 = store.subscribe(() => (dirty = true));
+    const unsubLook = subscribeLook(() => (dirty = true)); // theme change: repaint
+    const unsub = () => {
+      unsub0();
+      unsubLook();
+    };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     el.addEventListener("pointerdown", down);

@@ -78,3 +78,5 @@
     font-size: 32px;
   }
 }
+
+.landing-look { position: absolute; top: 12px; right: 14px; z-index: 5; }

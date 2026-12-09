@@ -1,5 +1,7 @@
 "use client";
 
+import { P } from "./theme";
+import { subscribeLook } from "@/lib/look";
 import { DRUM_KEY_LABEL, pitchKeyLabel } from "./keys";
 import { useEffect, useRef, type RefObject } from "react";
 import { pitchOfRow, rowCount, rowOfPitch } from "./actions";
@@ -166,9 +168,9 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       if (!label) return;
       g.save();
       g.textAlign = "center";
-      g.fillStyle = lit ? "rgba(27,19,0,0.18)" : dark ? "#2b303b" : "#3a404c";
+      g.fillStyle = lit ? "rgba(27,19,0,0.18)" : dark ? P.line : P.line2;
       g.fillRect(cx - 7, cy - 7, 14, 14);
-      g.fillStyle = lit ? "#1b1300" : "#e5e8ee";
+      g.fillStyle = lit ? P.ink : P.text;
       g.fillText(label, cx, cy + 0.5);
       g.restore();
     };
@@ -186,7 +188,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       const r0 = Math.max(0, Math.floor((sc.scrollTop - 0) / rh));
       const r1 = Math.min(rowCount(k) - 1, Math.ceil((sc.scrollTop + H - RULER) / rh));
 
-      g.fillStyle = "#15171c";
+      g.fillStyle = P.bg;
       g.fillRect(0, 0, W, H);
 
       // rows
@@ -199,26 +201,26 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
           // key highlighting: root rows tinted, out-of-scale rows dimmed, in-scale rows left bright
           const root = pitch % 12 === p.key;
           if (root || !inScale(p, pitch)) {
-            g.fillStyle = root ? "#1b2c2d" : "#0f1115";
+            g.fillStyle = root ? "#1b2c2d" : P.deep;
             g.fillRect(GUTTER, y, W - GUTTER, rh);
           }
         } else if (k === "drums" ? r % 2 === 1 : isBlack(pitch)) {
-          g.fillStyle = "#1a1d23";
+          g.fillStyle = P.panel;
           g.fillRect(GUTTER, y, W - GUTTER, rh);
         }
         // keyboard player: the pitches the computer keys reach right now (lower row up to the upper row's last key) get a faint amber band
         if (k !== "drums" && store.keys.on && pitch >= reachLo && pitch <= reachHi) {
-          g.fillStyle = "rgba(245,176,65,0.05)";
+          g.fillStyle = `rgba(${P.acc},0.05)`;
           g.fillRect(GUTTER, y, W - GUTTER, rh);
         }
         if (store.held.has(pitch)) {
-          g.fillStyle = "rgba(245,176,65,0.18)";
+          g.fillStyle = `rgba(${P.acc},0.18)`;
           g.fillRect(GUTTER, y, W - GUTTER, rh);
         }
       }
       g.lineWidth = 1;
       g.beginPath();
-      g.strokeStyle = "#232730";
+      g.strokeStyle = P.raised;
       for (let r = r0; r <= r1 + 1; r++) {
         const y = Math.round(yOf(r)) + 0.5;
         g.moveTo(GUTTER, y);
@@ -227,7 +229,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       g.stroke();
       if (k !== "drums") {
         // octave boundaries: a slightly stronger line under every C (the next octave starts there), with a soft band behind its name
-        g.strokeStyle = "rgba(160,172,196,0.28)";
+        g.strokeStyle = `rgba(${P.mut},0.28)`;
         g.beginPath();
         for (let r = r0; r <= r1; r++) {
           if (pitchOfRow(k, r) % 12 !== 0) continue;
@@ -239,7 +241,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       }
       if (k !== "drums") {
         g.beginPath();
-        g.strokeStyle = "#343a46";
+        g.strokeStyle = P.line;
         for (let r = r0; r <= r1; r++) {
           if (pitchOfRow(k, r) % 12 === 0) {
             const y = Math.round(yOf(r + 1)) + 0.5;
@@ -271,9 +273,9 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         }
         g.stroke();
       };
-      if (gt < bt) level(gt, "#1f232b", 7);
-      level(bt, "#2a2f39", 6);
-      level(bar, "#454c5a", 3);
+      if (gt < bt) level(gt, P.panel, 7);
+      level(bt, P.line, 6);
+      level(bar, P.line2, 3);
 
       // audio clips: faint waveform ghosts behind the notes (editing them happens in the arrangement); the selected track's are stronger
       g.save();
@@ -296,7 +298,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
           const x1 = xOf(c.tick + c.len * tps);
           if (x1 < GUTTER || x0 > W) continue;
           g.globalAlpha = isActive ? 0.1 : 0.04;
-          g.fillStyle = isActive ? t.color : "#8b93a3";
+          g.fillStyle = isActive ? t.color : P.dim;
           g.fillRect(x0, RULER, x1 - x0, H - RULER);
           g.globalAlpha = isActive ? 0.4 : t.mute ? 0.04 : 0.12;
           for (let x = Math.max(GUTTER, Math.floor(x0)); x < Math.min(W, x1); x++) {
@@ -473,7 +475,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       g.restore();
 
       if (active.hidden) {
-        g.fillStyle = "#6a7285";
+        g.fillStyle = P.dim;
         g.font = "13px Inter, system-ui, sans-serif";
         g.textAlign = "center";
         g.textBaseline = "middle";
@@ -482,7 +484,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
       }
 
       // gutter (keys / drum names)
-      g.fillStyle = "#1b1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, RULER, GUTTER, H);
       g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       g.textBaseline = "middle";
@@ -492,33 +494,33 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         const lit = store.held.has(pitch);
         if (k === "drums") {
           if (lit) {
-            g.fillStyle = "#f5b041";
+            g.fillStyle = P.accent;
             g.fillRect(0, y, GUTTER, rh - 0.5);
           }
-          g.fillStyle = lit ? "#1b1300" : "#8b93a3";
+          g.fillStyle = lit ? P.ink : P.dim;
           const row = drumRows.list[r];
           const sound = row?.sound;
-          if (sound) drawIcon(g, SOUND_ICON[sound], 7, y + rh / 2 - 9, 18, lit ? "#1b1300" : "#aab1be");
-          g.fillStyle = lit ? "#1b1300" : "#8b93a3";
+          if (sound) drawIcon(g, SOUND_ICON[sound], 7, y + rh / 2 - 9, 18, lit ? P.ink : P.text);
+          g.fillStyle = lit ? P.ink : P.dim;
           g.fillText(row?.name ?? "", sound ? 31 : 8, y + rh / 2);
           if (store.keys.on) keyChip(DRUM_KEY_LABEL[pitch], GUTTER - 16, y + rh / 2, lit);
         } else {
           const blk = isBlack(pitch);
-          g.fillStyle = lit ? "#f5b041" : blk ? "#12141a" : "#2b303b";
+          g.fillStyle = lit ? P.accent : blk ? P.deep : P.line;
           g.fillRect(0, y, blk ? GUTTER - 18 : GUTTER, rh - 0.5);
           // every key is named (C's brighter) when the rows are tall enough to read; in keyboard-player mode a pressed key only lights up
           if (lit) {
-            g.fillStyle = "#1b1300";
+            g.fillStyle = P.ink;
             g.fillText(noteName(pitch), 8, y + rh / 2);
           } else if (pitch % 12 === 0) {
-            g.fillStyle = "#e5e8ee";
+            g.fillStyle = P.text;
             g.fillText(noteName(pitch), 8, y + rh / 2);
           } else if (rh >= 11) {
-            g.fillStyle = blk ? "#7d8596" : "#aab1be";
+            g.fillStyle = blk ? P.dim : P.text;
             g.fillText(noteName(pitch), 8, y + rh / 2);
           }
           if (pitch % 12 === 0) {
-            g.fillStyle = "rgba(160,172,196,0.45)";
+            g.fillStyle = `rgba(${P.mut},0.45)`;
             g.fillRect(0, y + rh - 1, GUTTER, 1);
           }
           if (store.keys.on && rh >= 11) {
@@ -528,7 +530,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
           if (store.keys.on) {
             if (pitch >= reachLo && pitch <= reachHi) {
               // reachable from the computer keyboard: amber bar on the gutter's edge
-              g.fillStyle = "#f5b041";
+              g.fillStyle = P.accent;
               g.fillRect(GUTTER - 4, y, 4, rh - 0.5);
             } else {
               g.fillStyle = "rgba(12,14,18,0.5)";
@@ -547,27 +549,27 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         selA = Math.max(GUTTER, xOf(sel.from));
         selB = Math.min(W, xOf(sel.to));
         if (selB > selA) {
-          g.fillStyle = store.loopSel ? "rgba(245,176,65,0.10)" : "rgba(160,168,184,0.07)";
+          g.fillStyle = store.loopSel ? `rgba(${P.acc},0.10)` : `rgba(${P.mut},0.07)`;
           g.fillRect(selA, RULER, selB - selA, H - RULER);
         }
       }
 
       // ruler
-      g.fillStyle = "#1b1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, W, RULER);
       if (sel && selB > selA) {
         const on = store.loopSel;
-        g.fillStyle = on ? "rgba(245,176,65,0.22)" : "rgba(160,168,184,0.16)";
+        g.fillStyle = on ? `rgba(${P.acc},0.22)` : `rgba(${P.mut},0.16)`;
         g.fillRect(selA, 0, selB - selA, RULER);
-        g.fillStyle = on ? "rgba(245,176,65,0.95)" : "rgba(160,168,184,0.6)";
+        g.fillStyle = on ? `rgba(${P.acc},0.95)` : `rgba(${P.mut},0.6)`;
         g.fillRect(selA, RULER - 3, selB - selA, 3);
       }
-      g.strokeStyle = "#2c313c";
+      g.strokeStyle = P.line;
       g.beginPath();
       g.moveTo(0, RULER - 0.5);
       g.lineTo(W, RULER - 0.5);
       g.stroke();
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       g.textBaseline = "alphabetic";
       for (let t = Math.floor(t0 / bt) * bt; t <= t1; t += bt) {
         if (t < 0) continue;
@@ -577,13 +579,13 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
         g.beginPath();
         g.moveTo(x, isBar ? 4 : RULER - 7);
         g.lineTo(x, RULER);
-        g.strokeStyle = isBar ? "#6a7285" : "#3a404c";
+        g.strokeStyle = isBar ? P.dim : P.line2;
         g.stroke();
         if (isBar && bt * ppt * p.beatsPerBar > 34) g.fillText(String(t / bar + 1), x + 4, 14);
       }
-      g.fillStyle = "#1b1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, GUTTER, RULER);
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       g.fillText(`${p.beatsPerBar}/${p.beatUnit}`, 8, 17);
       // item start / end markers, drawn over the ruler so they are always readable
       const barLen = barTicks(p);
@@ -597,7 +599,7 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
           // a thin, quiet boundary line (no label, no colour): the item is not "highlighted" when the roll opens
           const x = Math.round(xOf(tk)) + 0.5;
           if (x < GUTTER - 1 || x > W + 1) continue;
-          g.strokeStyle = "rgba(180,188,204,0.35)";
+          g.strokeStyle = `rgba(${P.mut},0.35)`;
           g.lineWidth = 1;
           g.beginPath();
           g.moveTo(x, RULER);
@@ -1018,7 +1020,8 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
 
     const ro = new ResizeObserver(resize);
     ro.observe(sc);
-    const unsub = store.subscribe(() => {
+    const unsubLook = subscribeLook(() => (dirty = true)); // theme change: repaint
+    const unsub0 = store.subscribe(() => {
       layout();
     });
     sc.addEventListener("scroll", mark, { passive: true });
@@ -1044,7 +1047,8 @@ export default function RollCanvas({ store, engineRef }: { store: Store; engineR
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      unsub();
+      unsub0();
+      unsubLook();
       sc.removeEventListener("scroll", mark);
       sc.removeEventListener("pointerdown", down);
       sc.removeEventListener("pointermove", move);

@@ -68,6 +68,7 @@ Press `?` inside any tool to see its shortcuts.
 - ⬇️ Stem splitting downloads about 170 MB the first time. It is slow if your browser cannot use the graphics card.
 - 🗂️ The Composer autosaves in your browser. Use **Save** to keep a file of your own, because clearing browser data deletes the autosave.
 - 💻 The Composer is easiest to use on a computer.
+- 🎨 Pick a theme in **Look** (six dark themes, button style, corners, density and glow). It is saved in your browser.
 - 🎧 The Tab Editor also autosaves in your browser. Its instrument sounds are simple.
 
 ## 🛠️ Run it on your computer

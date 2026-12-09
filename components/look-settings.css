@@ -1,0 +1,10 @@
+.lk { display: grid; gap: 14px; }
+.lk-themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.lk-theme { display: flex; align-items: center; gap: 9px; justify-content: flex-start; text-align: left; }
+.lk-sws { display: inline-flex; border-radius: 5px; overflow: hidden; flex: none; }
+.lk-sws i { width: 10px; height: 20px; }
+.lk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.lk-label { width: 74px; color: var(--dim); font-size: 13px; }
+.lk-seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.lk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+.lk-foot small { color: var(--dim); }

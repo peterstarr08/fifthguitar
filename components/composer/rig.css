@@ -1,7 +1,7 @@
 /* ======== rig panel: source -> devices -> output (RigPanel.tsx) ======== */
 
 .cp-rig {
-  --cat: #8b93a3;
+  --cat: var(--dim);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -25,7 +25,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   border-bottom: 1px solid var(--cp-border);
-  background: linear-gradient(#15181e, #111419);
+  background: linear-gradient(var(--deep), var(--deep));
   scrollbar-width: thin;
 }
 .cp-rig-link {
@@ -37,7 +37,7 @@
   flex: none;
   width: 14px;
   height: 2px;
-  background: #3a414e;
+  background: var(--line2);
 }
 .cp .cp-rig-tile {
   flex: none;
@@ -51,10 +51,10 @@
   justify-content: center;
   gap: 2px;
   padding: 4px 8px 4px 10px;
-  background: #1b1f27;
+  background: var(--raised);
   border: 1px solid var(--cp-border);
   border-left: 4px solid var(--cat);
-  border-radius: 7px;
+  border-radius: var(--r);
   color: var(--text);
   text-align: left;
   cursor: grab;
@@ -81,7 +81,7 @@
 .cp .cp-rig-tile.sel {
   border-color: var(--cat);
   box-shadow: 0 0 0 1px var(--cat), 0 0 14px -4px var(--cat);
-  background: #222733;
+  background: var(--line);
 }
 .cp .cp-rig-tile.src,
 .cp .cp-rig-tile.out {
@@ -99,7 +99,7 @@
   flex-basis: 100%;
 }
 .cp .cp-rig-tile.out {
-  --cat: #c7ccd6;
+  --cat: var(--text);
 }
 .cp .cp-rig-led {
   position: absolute;
@@ -111,8 +111,8 @@
   min-height: 0;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid #4a5160;
-  background: #262b35;
+  border: 1px solid var(--line2);
+  background: var(--line);
   cursor: pointer;
 }
 .cp .cp-rig-led.on {
@@ -140,7 +140,7 @@
   padding: 0;
   display: grid;
   place-items: center;
-  border: 1px dashed #4a5160;
+  border: 1px dashed var(--line2);
   border-radius: 50%;
   background: none;
   color: var(--dim);
@@ -178,9 +178,9 @@
   flex-wrap: wrap;
   gap: 14px;
   padding: 10px 12px;
-  background: #1b1f27;
+  background: var(--raised);
   border: 1px solid var(--cp-border);
-  border-radius: 8px;
+  border-radius: var(--r);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 .cp-rig-menucat {
@@ -224,7 +224,7 @@
   --cat: var(--amber);
 }
 .cp-rig-out {
-  --cat: #c7ccd6;
+  --cat: var(--text);
 }
 .cp-rig-head {
   display: flex;
@@ -260,7 +260,7 @@
   padding: 8px 12px 10px;
   background: var(--cp-panel);
   border: 1px solid var(--cp-border);
-  border-radius: 8px;
+  border-radius: var(--r);
 }
 .cp-rig-group.off .cp-rig-dials {
   opacity: 0.5;

@@ -1,5 +1,7 @@
 "use client";
 
+import { P } from "./theme";
+import { subscribeLook } from "@/lib/look";
 import { useEffect, useRef } from "react";
 import { BEND_PRESETS, GUTTER, type BendPoint, type Note } from "./model";
 import type { Store } from "./store";
@@ -76,9 +78,9 @@ export default function BendLane({ store }: { store: Store }) {
 
     const draw = () => {
       const t = store.track;
-      g.fillStyle = "#15171c";
+      g.fillStyle = P.bg;
       g.fillRect(0, 0, W, H);
-      g.strokeStyle = "#232730";
+      g.strokeStyle = P.raised;
       g.lineWidth = 1;
       g.beginPath();
       for (let s = 0; s <= MAX_SEMIS; s++) {
@@ -89,7 +91,7 @@ export default function BendLane({ store }: { store: Store }) {
       g.stroke();
       const sel = target();
       if (t.kind === "none" || t.kind === "drums" || t.kind === "synth" || t.hidden) {
-        g.fillStyle = "#8b93a3";
+        g.fillStyle = P.dim;
         g.font = "11px Inter, sans-serif";
         g.fillText(t.hidden ? "This track is hidden. Show it (eye icon, H) to edit bends." : "Only guitar and bass tracks play bends.", GUTTER + 12, H / 2);
       } else {
@@ -116,14 +118,14 @@ export default function BendLane({ store }: { store: Store }) {
             g.fill();
           });
         } else if (!t.notes.length || !store.selection.size) {
-          g.fillStyle = "#8b93a3";
+          g.fillStyle = P.dim;
           g.font = "11px Inter, sans-serif";
           g.fillText("Select a note to shape its bend.", GUTTER + 12, 16);
         }
       }
-      g.fillStyle = "#1b1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, GUTTER, H);
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       g.textBaseline = "middle";
       for (let s = 0; s <= MAX_SEMIS; s++) g.fillText(s === 0 ? "0" : `+${s}`, 8, Math.min(H - 8, Math.max(8, yOf(s))));
@@ -228,7 +230,12 @@ export default function BendLane({ store }: { store: Store }) {
         draw();
       }
     };
-    const unsub = store.subscribe(() => (dirty = true));
+    const unsub0 = store.subscribe(() => (dirty = true));
+    const unsubLook = subscribeLook(() => (dirty = true)); // theme change: repaint
+    const unsub = () => {
+      unsub0();
+      unsubLook();
+    };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     el.addEventListener("pointerdown", down);

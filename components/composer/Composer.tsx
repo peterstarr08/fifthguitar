@@ -1,5 +1,6 @@
 "use client";
 
+import LookSettings from "../LookSettings";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
@@ -773,6 +774,7 @@ export default function Composer() {
           ]}
         />
         <button onClick={() => { if (okToReplace("A new project")) newProject(store); }} title="Start a new project"><Icon name="new" />New</button>
+        <LookSettings />
         <button className="help-btn" onClick={() => setHelpOpen(true)} aria-label="Shortcuts" title="Shortcuts (?)"><Icon name="help" size={18} /></button>
         <input ref={audioIn} type="file" accept="audio/*,.flac,.m4a,.opus" hidden multiple onChange={(e) => { void handleFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
         <input ref={scoreIn} type="file" accept=".musicxml,.xml,.mxl,.gp,.gpx,.gp3,.gp4,.gp5,.gp7,.zip" hidden onChange={(e) => { void handleFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />

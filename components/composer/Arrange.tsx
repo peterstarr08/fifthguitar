@@ -1,5 +1,6 @@
 "use client";
 
+import { P } from "./theme";
 import { useEffect, useRef, type RefObject } from "react";
 import { PEAK_CHUNK, audioData } from "./audio";
 import type { MenuItem } from "./ContextMenu";
@@ -122,7 +123,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
     const draw = () => {
       const p = store.project;
       g.clearRect(0, 0, W, H);
-      g.fillStyle = "#14171c";
+      g.fillStyle = P.bg;
       g.fillRect(0, 0, W, H);
       const bar = barTicks(p);
       const beat = beatTicks(p);
@@ -137,7 +138,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         const y = laneTop(i);
         if (y > H || y + lane < RULER) return;
         const active = t.id === store.activeTrack;
-        g.fillStyle = active ? "#1c212a" : i % 2 ? "#161a20" : "#13161b";
+        g.fillStyle = active ? P.panel : i % 2 ? P.bg : P.deep;
         g.fillRect(GUTTER, y, W - GUTTER, lane);
       });
 
@@ -148,7 +149,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         if (!isBar && beat * ppt < 14) continue;
         const x = Math.round(xOf(tk)) + 0.5;
         if (x < GUTTER) continue;
-        g.strokeStyle = isBar ? "#3a404c" : "#22262e";
+        g.strokeStyle = isBar ? P.line2 : P.line;
         g.beginPath();
         g.moveTo(x, RULER);
         g.lineTo(x, H);
@@ -175,14 +176,14 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
           g.globalAlpha = keep;
         }
         g.globalAlpha = 1;
-        g.fillStyle = "#0e1013";
+        g.fillStyle = P.deep;
         g.fillRect(GUTTER, y + lane - 1, W - GUTTER, 1);
         if (drag && drag.mode === "draw" && drag.track.id === t.id) {
           const x0 = xOf(Math.min(drag.t0, drag.t1));
           const x1 = xOf(Math.max(drag.t1, drag.t0 + gridT()));
-          g.fillStyle = "rgba(245,176,65,0.18)";
+          g.fillStyle = `rgba(${P.acc},0.18)`;
           g.fillRect(x0, y + 2, x1 - x0, lane - 5);
-          g.strokeStyle = "rgba(245,176,65,0.95)";
+          g.strokeStyle = `rgba(${P.acc},0.95)`;
           g.setLineDash([5, 3]);
           g.strokeRect(x0 + 0.5, y + 2.5, Math.max(1, x1 - x0 - 1), lane - 6);
           g.setLineDash([]);
@@ -202,19 +203,19 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       g.beginPath();
       g.rect(0, RULER, GUTTER, H - RULER);
       g.clip();
-      g.fillStyle = "#171b21";
+      g.fillStyle = P.bg;
       g.fillRect(0, RULER, GUTTER, H - RULER);
       p.tracks.forEach((t, i) => {
         const y = laneTop(i);
         if (y > H || y + lane < RULER) return;
         const active = t.id === store.activeTrack;
-        g.fillStyle = active ? "#232a35" : "#171b21";
+        g.fillStyle = active ? P.raised : P.bg;
         g.fillRect(0, y, GUTTER, lane - 1);
         g.fillStyle = t.color;
         g.fillRect(0, y, 4, lane - 1);
         g.font = "11px system-ui, sans-serif";
         g.textBaseline = "alphabetic";
-        g.fillStyle = active ? "#f2f4f8" : "#b4bccb";
+        g.fillStyle = active ? P.text : P.text;
         let name = t.name;
         while (name.length > 3 && g.measureText(name).width > GUTTER - 14) name = name.slice(0, -2);
         g.fillText(name === t.name ? name : `${name}…`, 9, y + 14);
@@ -222,24 +223,24 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       g.restore();
 
       // ruler
-      g.fillStyle = "#1a1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, W, RULER);
-      g.fillStyle = "#0e1013";
+      g.fillStyle = P.deep;
       g.fillRect(0, RULER - 1, W, 1);
       g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       g.textBaseline = "alphabetic";
       const barPx = bar * ppt;
       const every = Math.max(1, Math.ceil(46 / barPx));
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       for (let b = Math.floor(tickAt(GUTTER) / bar / every) * every; b * bar <= tickAt(W); b += every) {
         const x = xOf(b * bar);
         if (x < GUTTER - 1) continue;
         g.fillRect(Math.round(x), 12, 1, 10);
         g.fillText(String(b + 1), x + 3, 17);
       }
-      g.fillStyle = "#1a1e25";
+      g.fillStyle = P.panel;
       g.fillRect(0, 0, GUTTER, RULER);
-      g.fillStyle = "#8b93a3";
+      g.fillStyle = P.dim;
       g.fillText("ARRANGE", 8, 15);
 
       // time selection: a band on the ruler and a faint tint down the lanes (amber while Loop selection is on)
@@ -249,10 +250,10 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         const b = Math.min(W, xOf(lr.to));
         if (b > a) {
           const on = store.loopSel;
-          g.fillStyle = on ? "rgba(245,176,65,0.20)" : "rgba(160,168,184,0.14)";
+          g.fillStyle = on ? `rgba(${P.acc},0.20)` : `rgba(${P.mut},0.14)`;
           g.fillRect(a, 0, b - a, RULER);
           g.fillRect(a, RULER, b - a, H - RULER);
-          g.fillStyle = on ? "rgba(245,176,65,0.95)" : "rgba(160,168,184,0.6)";
+          g.fillStyle = on ? `rgba(${P.acc},0.95)` : `rgba(${P.mut},0.6)`;
           g.fillRect(a, RULER - 3, b - a, 3);
           if (xOf(lr.from) >= GUTTER) g.fillRect(Math.round(xOf(lr.from)), 0, 1, H);
           if (xOf(lr.to) <= W) g.fillRect(Math.round(xOf(lr.to)) - 1, 0, 1, H);
@@ -263,7 +264,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const tick = engineRef.current?.tick() ?? 0;
       const px = Math.round(xOf(tick)) + 0.5;
       if (px >= GUTTER && px <= W) {
-        g.strokeStyle = "#f5b942";
+        g.strokeStyle = P.accent;
         g.lineWidth = 1.5;
         g.beginPath();
         g.moveTo(px, 0);
@@ -420,7 +421,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         g.lineWidth = 1;
         if (it) drawFades(y, x0, x1, it.fadeIn * ppt, it.fadeOut * ppt, it.shape, it.shape, sel, t.color);
         g.globalAlpha = prev * 0.9;
-        g.fillStyle = "#e5e8ee";
+        g.fillStyle = P.text;
         g.font = "10px Inter, sans-serif";
         const label = [it?.name, it && it.loop !== false && it.len > s && s > 0 ? "↻" : ""].filter(Boolean).join(" ");
         if (label && x1 - x0 > 28) g.fillText(label, Math.max(x0, GUTTER) + 6, y + 13);
@@ -433,7 +434,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         }
         if (t.kind === "none" && x1 - x0 > 90) {
           g.globalAlpha = prev * 0.75;
-          g.fillStyle = "#c9ced8";
+          g.fillStyle = P.text;
           g.font = "italic 10px Inter, sans-serif";
           g.fillText("no instrument: silent", Math.max(x0, GUTTER) + 6, y + lane - 8);
         }
@@ -849,7 +850,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
 
     const sigOf = () => {
       const tick = engineRef.current?.tick() ?? 0;
-      return `${store.version}|${store.view.x}|${store.view.ppt}|${scrollY}|${lane}|${W}x${H}|${Math.round(tick * store.view.ppt)}|${store.activeTrack}|${store.drawn}|${store.loopRange ? store.loopRange.from + "-" + store.loopRange.to : ""}|${store.loop}|${store.loopSel}`;
+      return `${store.version}|${store.view.x}|${store.view.ppt}|${scrollY}|${lane}|${W}x${H}|${Math.round(tick * store.view.ppt)}|${store.activeTrack}|${store.drawn}|${store.loopRange ? store.loopRange.from + "-" + store.loopRange.to : ""}|${store.loop}|${store.loopSel}|${P.rev}`;
     };
     const frame = () => {
       raf = requestAnimationFrame(frame);

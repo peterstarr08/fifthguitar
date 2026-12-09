@@ -1,5 +1,6 @@
 "use client";
 
+import { P } from "./theme";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Engine } from "./engine";
 import { EQ_MAX, EQ_MAX_BANDS, EQ_MIN, EQ_PRESETS, eqBand, hasGain, isCut, typeAt } from "./eq";
@@ -194,12 +195,12 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
       const { sel: selected, analyze: an } = view.current;
       const solo = tr.eqSolo ?? -1;
       g.clearRect(0, 0, W, H);
-      g.fillStyle = "#121419";
+      g.fillStyle = P.deep;
       g.fillRect(0, 0, W, H);
 
       // grid + labels: frequencies along the bottom, EQ dB on the left, spectrum dB on the right
       g.lineWidth = 1;
-      g.strokeStyle = "#1f232b";
+      g.strokeStyle = P.panel;
       g.beginPath();
       for (const f of FREQS) {
         const x = Math.round(xOf(f)) + 0.5;
@@ -213,13 +214,13 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
         g.lineTo(W - PAD.r, y);
       }
       g.stroke();
-      g.strokeStyle = "#2d3340";
+      g.strokeStyle = P.line;
       g.beginPath();
       g.moveTo(PAD.l, Math.round(yOf(0)) + 0.5);
       g.lineTo(W - PAD.r, Math.round(yOf(0)) + 0.5);
       g.stroke();
       g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
-      g.fillStyle = "#5d6576";
+      g.fillStyle = P.dim;
       g.textBaseline = "alphabetic";
       g.textAlign = "center";
       for (const f of FREQS.slice(0, -1)) g.fillText(f >= 1000 ? `${f / 1000}k` : String(f), clamp(xOf(f), PAD.l + 8, W - PAD.r - 8), H - 5);
@@ -284,7 +285,7 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
       // the total response
       g.beginPath();
       for (let k = 0; k < N; k++) (k ? g.lineTo : g.moveTo).call(g, xs[k], yOf(total[k]));
-      g.strokeStyle = solo >= 0 ? "rgba(255,255,255,.35)" : "#f2f4f8";
+      g.strokeStyle = solo >= 0 ? "rgba(255,255,255,.35)" : P.text;
       g.lineWidth = 2;
       g.stroke();
       g.lineWidth = 1;
@@ -300,7 +301,7 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
         const big = i === selected || i === hover;
         g.beginPath();
         g.arc(x, y, big ? 9 : 7.5, 0, Math.PI * 2);
-        g.fillStyle = b.on ? c : "#121419";
+        g.fillStyle = b.on ? c : P.deep;
         g.fill();
         g.strokeStyle = solo === i ? "#fff" : c;
         g.lineWidth = i === selected ? 2.5 : 1.5;
@@ -314,7 +315,7 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
           g.stroke();
           g.globalAlpha = 1;
         }
-        g.fillStyle = b.on ? "#121419" : c;
+        g.fillStyle = b.on ? P.deep : c;
         g.fillText(String(i + 1), x, y + 0.5);
       });
       g.lineWidth = 1;
@@ -336,13 +337,13 @@ export default function EqPanel({ store, engineRef }: { store: Store; engineRef:
         g.roundRect(bx, by, w, hh, 5);
         g.fill();
         g.stroke();
-        g.fillStyle = "#e6e9ef";
+        g.fillStyle = P.text;
         g.textAlign = "left";
         g.textBaseline = "top";
         lines.forEach((l, k) => g.fillText(l, bx + 7, by + 5 + k * 14));
       }
       if (!bs.length) {
-        g.fillStyle = "#6a7285";
+        g.fillStyle = P.dim;
         g.textAlign = "center";
         g.textBaseline = "middle";
         g.font = "12px system-ui, sans-serif";
