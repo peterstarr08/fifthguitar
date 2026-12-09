@@ -139,16 +139,16 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         if (y > H || y + lane < RULER) return;
         const active = t.id === store.activeTrack;
         g.fillStyle = active ? P.panel : i % 2 ? P.bg : P.deep;
-        g.fillRect(GUTTER, y, W - GUTTER, lane);
+        g.fillRect(0, y, W, lane);
       });
 
       // grid lines (bars, and beats when there is room)
-      const t0 = Math.max(0, Math.floor(tickAt(GUTTER) / beat) * beat);
+      const t0 = Math.max(0, Math.floor(tickAt(0) / beat) * beat);
       for (let tk = t0; tk <= tickAt(W) + beat; tk += beat) {
         const isBar = tk % bar === 0;
         if (!isBar && beat * ppt < 14) continue;
         const x = Math.round(xOf(tk)) + 0.5;
-        if (x < GUTTER) continue;
+        if (x < 0) continue;
         g.strokeStyle = isBar ? P.line2 : P.line;
         g.beginPath();
         g.moveTo(x, RULER);
@@ -177,7 +177,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         }
         g.globalAlpha = 1;
         g.fillStyle = P.deep;
-        g.fillRect(GUTTER, y + lane - 1, W - GUTTER, 1);
+        g.fillRect(0, y + lane - 1, W - 0, 1);
         if (drag && drag.mode === "draw" && drag.track.id === t.id) {
           const x0 = xOf(Math.min(drag.t0, drag.t1));
           const x1 = xOf(Math.max(drag.t1, drag.t0 + gridT()));
@@ -195,30 +195,37 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const endX = xOf(totalTicks(p));
       if (endX < W) {
         g.fillStyle = "rgba(0,0,0,0.35)";
-        g.fillRect(Math.max(GUTTER, endX), RULER, W, H - RULER);
+        g.fillRect(Math.max(0, endX), RULER, W, H - RULER);
       }
 
-      // headers
+      // track colour: a stripe on the lane's left edge and a line running from it to the track's first clip / item / note
       g.save();
       g.beginPath();
-      g.rect(0, RULER, GUTTER, H - RULER);
+      g.rect(0, RULER, W, H - RULER);
       g.clip();
-      g.fillStyle = P.bg;
-      g.fillRect(0, RULER, GUTTER, H - RULER);
       p.tracks.forEach((t, i) => {
         const y = laneTop(i);
         if (y > H || y + lane < RULER) return;
-        const active = t.id === store.activeTrack;
-        g.fillStyle = active ? P.raised : P.bg;
-        g.fillRect(0, y, GUTTER, lane - 1);
+        let first = Infinity;
+        for (const c of audioClips(t)) first = Math.min(first, c.tick);
+        for (const it of t.items ?? []) first = Math.min(first, it.tick);
+        if (!t.items?.length && t.notes.length) first = Math.min(first, t.notes[0].tick);
+        g.globalAlpha = t.hidden ? 0.35 : 1;
         g.fillStyle = t.color;
-        g.fillRect(0, y, 4, lane - 1);
-        g.font = "11px system-ui, sans-serif";
-        g.textBaseline = "alphabetic";
-        g.fillStyle = active ? P.text : P.text;
-        let name = t.name;
-        while (name.length > 3 && g.measureText(name).width > GUTTER - 14) name = name.slice(0, -2);
-        g.fillText(name === t.name ? name : `${name}…`, 9, y + 14);
+        g.fillRect(0, y, 3, lane - 1);
+        if (Number.isFinite(first)) {
+          const x1 = xOf(first);
+          if (x1 > 6) {
+            g.globalAlpha = (t.hidden ? 0.2 : 0.55) * (t.id === store.activeTrack ? 1 : 0.8);
+            g.strokeStyle = t.color;
+            g.lineWidth = 1.5;
+            g.beginPath();
+            g.moveTo(3, Math.round(y + lane / 2) + 0.5);
+            g.lineTo(Math.min(x1, W), Math.round(y + lane / 2) + 0.5);
+            g.stroke();
+          }
+        }
+        g.globalAlpha = 1;
       });
       g.restore();
 
@@ -232,21 +239,17 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const barPx = bar * ppt;
       const every = Math.max(1, Math.ceil(46 / barPx));
       g.fillStyle = P.dim;
-      for (let b = Math.floor(tickAt(GUTTER) / bar / every) * every; b * bar <= tickAt(W); b += every) {
+      for (let b = Math.floor(tickAt(0) / bar / every) * every; b * bar <= tickAt(W); b += every) {
         const x = xOf(b * bar);
-        if (x < GUTTER - 1) continue;
+        if (x < -1) continue;
         g.fillRect(Math.round(x), 12, 1, 10);
         g.fillText(String(b + 1), x + 3, 17);
       }
-      g.fillStyle = P.panel;
-      g.fillRect(0, 0, GUTTER, RULER);
-      g.fillStyle = P.dim;
-      g.fillText("ARRANGE", 8, 15);
 
       // time selection: a band on the ruler and a faint tint down the lanes (amber while Loop selection is on)
       const lr = store.loopRange;
       if (lr) {
-        const a = Math.max(GUTTER, xOf(lr.from));
+        const a = Math.max(0, xOf(lr.from));
         const b = Math.min(W, xOf(lr.to));
         if (b > a) {
           const on = store.loopSel;
@@ -255,7 +258,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
           g.fillRect(a, RULER, b - a, H - RULER);
           g.fillStyle = on ? `rgba(${P.acc},0.95)` : `rgba(${P.mut},0.6)`;
           g.fillRect(a, RULER - 3, b - a, 3);
-          if (xOf(lr.from) >= GUTTER) g.fillRect(Math.round(xOf(lr.from)), 0, 1, H);
+          if (xOf(lr.from) >= 0) g.fillRect(Math.round(xOf(lr.from)), 0, 1, H);
           if (xOf(lr.to) <= W) g.fillRect(Math.round(xOf(lr.to)) - 1, 0, 1, H);
         }
       }
@@ -263,7 +266,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       // playhead
       const tick = engineRef.current?.tick() ?? 0;
       const px = Math.round(xOf(tick)) + 0.5;
-      if (px >= GUTTER && px <= W) {
+      if (px >= 0 && px <= W) {
         g.strokeStyle = P.accent;
         g.lineWidth = 1.5;
         g.beginPath();
@@ -284,13 +287,13 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         const pk = data.peaks;
         const cps = data.buffer.sampleRate / PEAK_CHUNK;
         const { x0, x1 } = clipRect(t, c);
-        if (x1 < GUTTER || x0 > W) continue;
+        if (x1 < 0 || x0 > W) continue;
         const sel = store.clipSel.has(c.id);
         g.fillStyle = t.color;
         g.globalAlpha = (t.mute ? 0.35 : 1) * (sel ? 0.3 : 0.16);
         g.fillRect(x0, y + 2, x1 - x0, lane - 5);
         g.globalAlpha = (t.mute ? 0.35 : 1) * 0.85;
-        for (let x = Math.max(GUTTER, Math.floor(x0)); x < Math.min(W, x1); x++) {
+        for (let x = Math.max(0, Math.floor(x0)); x < Math.min(W, x1); x++) {
           const a = (c.off + (tickAt(x) - c.tick) / tps) * cps;
           const b = (c.off + (tickAt(x + 1) - c.tick) / tps) * cps;
           if (b < 0 || a >= pk.length / 2) continue;
@@ -320,7 +323,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const top = y + 2.5;
       const bot = y + lane - 3.5;
       const curve = (xa: number, xb: number, shape: FadeShape | undefined, falling: boolean) => {
-        if (xb - xa < 2 || xb < GUTTER || xa > W) return;
+        if (xb - xa < 2 || xb < 0 || xa > W) return;
         const n = Math.min(28, Math.max(4, Math.ceil((xb - xa) / 3)));
         g.beginPath();
         for (let k = 0; k <= n; k++) {
@@ -372,7 +375,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const mini = (n: Note, tick: number, end: number) => {
         const nx = xOf(tick);
         const w = Math.max(1.5, Math.min(n.dur, end - tick) * ppt);
-        if (nx + w < GUTTER || nx > W) return;
+        if (nx + w < 0 || nx > W) return;
         g.fillRect(nx, top + (1 - (n.pitch - lo) / span) * (h - 2), w, 2);
       };
       // real items when the track has them, else the implicit phrases (notes less than a bar apart)
@@ -386,7 +389,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         const s = it ? srcLen(it) : 0;
         const x0 = xOf(r.t0);
         const x1 = xOf(r.t1);
-        if (x1 < GUTTER || x0 > W) continue;
+        if (x1 < 0 || x0 > W) continue;
         const sel = active && (it ? store.itemSel.has(it.id) : r.notes.every((n) => store.selection.has(n.id)));
         g.fillStyle = t.color;
         const prev = g.globalAlpha;
@@ -406,7 +409,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
           g.setLineDash([2, 3]);
           for (let k = 1; it.tick + k * s < r.t1 && k < 256; k++) {
             const lx = Math.round(xOf(it.tick + k * s)) + 0.5;
-            if (lx < GUTTER || lx > W) continue;
+            if (lx < 0 || lx > W) continue;
             g.beginPath();
             g.moveTo(lx, y + 3);
             g.lineTo(lx, y + lane - 3);
@@ -424,7 +427,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         g.fillStyle = P.text;
         g.font = "10px Inter, sans-serif";
         const label = [it?.name, it && it.loop !== false && it.len > s && s > 0 ? "↻" : ""].filter(Boolean).join(" ");
-        if (label && x1 - x0 > 28) g.fillText(label, Math.max(x0, GUTTER) + 6, y + 13);
+        if (label && x1 - x0 > 28) g.fillText(label, Math.max(x0, 0) + 6, y + 13);
         if (it?.hid?.length) {
           // "…": notes are parked past the end of this item (stretch it to get them back)
           g.globalAlpha = prev;
@@ -436,7 +439,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
           g.globalAlpha = prev * 0.75;
           g.fillStyle = P.text;
           g.font = "italic 10px Inter, sans-serif";
-          g.fillText("no instrument: silent", Math.max(x0, GUTTER) + 6, y + lane - 8);
+          g.fillText("no instrument: silent", Math.max(x0, 0) + 6, y + lane - 8);
         }
         g.globalAlpha = prev;
       }
@@ -461,7 +464,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const { sx, sy } = local(e);
       engineRef.current?.unlock();
       if (sy < RULER) {
-        if (sx < GUTTER) return;
+        if (sx < 0) return;
         // drag on the ruler = select a time range (grab an edge of the existing one to resize it); a click seeks, Shift+click clears
         const at = Math.max(0, snap(tickAt(sx), e.altKey));
         drag = { mode: "loopr", t0: rangeAnchor(store.loopRange, at, store.view.ppt), moved: false, seekTo: at, shift: e.shiftKey };
@@ -471,11 +474,6 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const i = laneAt(sy);
       const t = store.project.tracks[i];
       if (!t) return;
-      if (sx < GUTTER) {
-        // header: just select the track (mute / solo / hide live in the track list)
-        store.setActive(t.id);
-        return;
-      }
       if (t.hidden) return void store.setActive(t.id);
       el.setPointerCapture(e.pointerId);
       const tick = tickAt(sx);
@@ -597,7 +595,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const head = () => eng?.tick() ?? 0;
       let pre: MenuItem[] = [];
       store.setActive(t.id);
-      if (sx >= GUTTER && !t.hidden) {
+      if (sx >= 0 && !t.hidden) {
         store.arrFocus = true;
         const clips = audioClips(t);
         let hit: Clip | null = null;
@@ -640,7 +638,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         }
       }
       if (!drag) {
-        if (sy < RULER || sx < GUTTER) return void (el.style.cursor = sy < RULER && sx >= GUTTER ? "col-resize" : "default");
+        if (sy < RULER || sx < 0) return void (el.style.cursor = sy < RULER && sx >= 0 ? "col-resize" : "default");
         const t = store.project.tracks[laneAt(sy)];
         let cur = "default";
         if (t?.clips?.length) {
@@ -812,7 +810,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const { sx, sy } = local(e);
       e.preventDefault();
       if (e.ctrlKey) {
-        store.view.zoomH?.(Math.exp(-e.deltaY * 0.0015), Math.max(sx, GUTTER));
+        store.view.zoomH?.(Math.exp(-e.deltaY * 0.0015), Math.max(sx, 0));
       } else if (e.altKey) {
         lane = Math.max(LANE_MIN, Math.min(LANE_MAX, lane * Math.exp(-e.deltaY * 0.0015)));
         scrollY = Math.min(scrollY, maxScroll());
@@ -829,7 +827,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       // double-click a lane: make it the active track and (for a MIDI item) frame it in the piano roll
       const { sx, sy } = local(e);
       const t = store.project.tracks[laneAt(sy)];
-      if (!t || sx < GUTTER || sy < RULER) return;
+      if (!t || sx < 0 || sy < RULER) return;
       store.setActive(t.id);
       const tick = tickAt(sx);
       let start: number | undefined;
@@ -884,7 +882,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       const r = el.getBoundingClientRect();
       const t = store.project.tracks[laneAt(e.clientY - r.top)];
       const tick = Math.max(0, snap(tickAt(e.clientX - r.left), false));
-      void addAudioTrack(store, f, t && e.clientX - r.left >= GUTTER ? t : null, t ? tick : 0);
+      void addAudioTrack(store, f, t && e.clientX - r.left >= 0 ? t : null, t ? tick : 0);
     };
     el.addEventListener("dragover", over);
     el.addEventListener("drop", drop);

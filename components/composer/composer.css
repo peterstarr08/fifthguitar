@@ -1496,7 +1496,7 @@
 .cp .cp-tracks {
   display: flex;
   flex-direction: column;
-  width: 252px;
+  width: var(--tracks-w, 252px);
   overflow: hidden;
   padding-bottom: 0;
 }
@@ -1781,3 +1781,10 @@
 .cp-rig-presets { padding: 2px 2px 8px; margin-bottom: 0; }
 .cp-rig-presets-label { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; margin-right: 2px; }
 .cp-rig-presets select { flex: 0 1 230px; max-width: 260px; }
+
+/* the draggable edge of the track list (zero-width flex item, the grab area hangs over both sides) */
+.cp-tsplit { flex: none; width: 0; align-self: stretch; position: relative; z-index: 8; }
+.cp-tsplit > span { position: absolute; top: 0; bottom: 0; left: -4px; width: 9px; cursor: col-resize; touch-action: none; }
+.cp-tsplit > span::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background 0.12s; }
+.cp-tsplit:hover > span::after { background: color-mix(in srgb, var(--amber) 70%, transparent); }
+@media (max-width: 720px) { .cp-tsplit { display: none; } }

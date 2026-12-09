@@ -200,6 +200,33 @@ export default function Composer() {
       heldKeys.current.delete(code);
     });
   }, [store]);
+  // the track list's width, draggable by its right edge (remembered in this browser)
+  const [tracksW, setTracksW] = useState(252);
+  useEffect(() => {
+    const w = Number(localStorage.getItem("fifthguitar-tracks-w"));
+    if (w >= 160 && w <= 560) setTracksW(w); // eslint-disable-line react-hooks/set-state-in-effect
+  }, []);
+  const startSplit = (e: React.PointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    const x0 = e.clientX;
+    const w0 = tracksW;
+    let w = w0;
+    const move = (ev: PointerEvent) => {
+      w = Math.max(160, Math.min(560, w0 + ev.clientX - x0));
+      setTracksW(w);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem("fifthguitar-tracks-w", String(Math.round(w)));
+      } catch {
+        /* private mode */
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
   const loopBefore = useRef(true);
   const showActions = useRef({ enter: () => {}, exit: () => {} });
   const posRef = useRef<HTMLSpanElement>(null);
@@ -939,7 +966,7 @@ export default function Composer() {
         </div>
       </div>
 
-      <div className="cp-body">
+      <div className="cp-body" style={{ "--tracks-w": `${tracksW}px` } as React.CSSProperties}>
         <aside className="cp-tracks" aria-label="Tracks" onWheel={(e) => store.view.scrollLanes?.(e.deltaY)}>
           <div className="cp-side-head">Tracks</div>
           <div className="cp-track-viewport">
@@ -983,6 +1010,7 @@ export default function Composer() {
             </button>
           </div>
         </aside>
+        <div className="cp-tsplit" role="separator" aria-orientation="vertical" aria-label="Resize the track list" onPointerDown={startSplit} onDoubleClick={() => { setTracksW(252); localStorage.setItem("fifthguitar-tracks-w", "252"); }} title="Drag to resize the track list (double-click resets)"><span /></div>
         <div className="cp-main">
           {ytOpen && <YouTubeStrip store={store} engineRef={engineRef} />}
           <div className="cp-arr-main">
