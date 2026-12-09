@@ -198,7 +198,7 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
         g.fillRect(Math.max(0, endX), RULER, W, H - RULER);
       }
 
-      // track colour: a stripe on the lane's left edge and a line running from it to the track's first clip / item / note
+      // track colour: a stripe on the lane's left edge
       g.save();
       g.beginPath();
       g.rect(0, RULER, W, H - RULER);
@@ -206,25 +206,9 @@ export default function Arrange({ store, engineRef, onOpen }: { store: Store; en
       p.tracks.forEach((t, i) => {
         const y = laneTop(i);
         if (y > H || y + lane < RULER) return;
-        let first = Infinity;
-        for (const c of audioClips(t)) first = Math.min(first, c.tick);
-        for (const it of t.items ?? []) first = Math.min(first, it.tick);
-        if (!t.items?.length && t.notes.length) first = Math.min(first, t.notes[0].tick);
         g.globalAlpha = t.hidden ? 0.35 : 1;
         g.fillStyle = t.color;
         g.fillRect(0, y, 3, lane - 1);
-        if (Number.isFinite(first)) {
-          const x1 = xOf(first);
-          if (x1 > 6) {
-            g.globalAlpha = (t.hidden ? 0.2 : 0.55) * (t.id === store.activeTrack ? 1 : 0.8);
-            g.strokeStyle = t.color;
-            g.lineWidth = 1.5;
-            g.beginPath();
-            g.moveTo(3, Math.round(y + lane / 2) + 0.5);
-            g.lineTo(Math.min(x1, W), Math.round(y + lane / 2) + 0.5);
-            g.stroke();
-          }
-        }
         g.globalAlpha = 1;
       });
       g.restore();

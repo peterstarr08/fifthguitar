@@ -1571,10 +1571,14 @@
   height: 22px !important;
   grid-column: auto;
 }
-.cp-tbtn {
+.cp .cp-tbtn {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px !important; /* "FX" plus its device count must fit inside the button */
   flex: none;
 }
 .cp-tbtn b {
